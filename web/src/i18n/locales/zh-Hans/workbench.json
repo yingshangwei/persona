@@ -1,0 +1,16 @@
+{
+  "title": "我的工作台",
+  "needs_you": "待我处理",
+  "active": "未完成",
+  "closed": "已结束",
+  "monitors": "定时监控",
+  "count": "{count} 件任务",
+  "list": "返回列表",
+  "more": "加载更多",
+  "details": "任务详情",
+  "empty": "这里暂无任务。",
+  "changed": "任务已变更，请刷新核对。",
+  "back": "打开原任务页",
+  "later": "稍后处理",
+  "context": "查看背景与记录"
+}

@@ -1,0 +1,14 @@
+{
+  "label": "Message Persona in the main chat",
+  "placeholder": "Ask Persona, give it a task or follow up…",
+  "send": "Send to the main chat",
+  "open": "Main chat",
+  "opening": "Opening the main chat…",
+  "sending": "Sending…",
+  "processing": "Processing…",
+  "accepted": "Persona received your message. Open the main chat to see replies.",
+  "empty": "Send a message to start your main chat.",
+  "changed": "The selected assistant changed. Check your selection and try again.",
+  "unavailable": "The main chat is unavailable. Try again later.",
+  "check": "Delivery is uncertain. Check the main chat before sending again."
+}

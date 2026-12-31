@@ -1,0 +1,16 @@
+{
+  "title": "Workbench",
+  "needs_you": "Needs you",
+  "active": "Open tasks",
+  "closed": "Closed",
+  "monitors": "Scheduled checks",
+  "count": "Tasks · {count}",
+  "list": "Back to list",
+  "more": "Load more",
+  "details": "Task details",
+  "empty": "No tasks here yet.",
+  "changed": "The task changed. Refresh to check it.",
+  "back": "Open Tasks",
+  "later": "Skip for now",
+  "context": "Background and notes"
+}

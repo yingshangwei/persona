@@ -198,3 +198,10 @@ describe("the Terminal page's address (/shell)", () => {
     expect(routePath({ name: "shell", id: "pane:w9:p1" })).toBe("/shell");
   });
 });
+
+it("keeps the workbench opt-in and scoped to its manager", () => {
+  expect(parse("/workbench")).toEqual({ name: "tasks", workbench: true });
+  expect(routePath(parse("/workbench", "?manager=one"))).toBe("/workbench?manager=one");
+  expect(routePath(parse("/tasks"))).toBe("/tasks");
+  expect(parse("/workbench/other").name).toBe("not-found");
+});

@@ -1,0 +1,20 @@
+{
+  "title": "监控",
+  "manage": "管理日程",
+  "other_manager": "切换到对应的助手后可管理日程。",
+  "tasks": "定时任务和一次性跟进",
+  "watches": "消息和动态提醒",
+  "read_at": "{time} 读取",
+  "enabled": "已启用",
+  "unknown": "状态未知",
+  "no_next": "下次时间未确认",
+  "no_run": "暂无运行记录",
+  "unknown_match": "上次命中时间未确认",
+  "execution_error": "执行设置有问题，请在日程中检查。",
+  "empty_tasks": "暂无定时任务或跟进。",
+  "empty_watches": "暂无消息或动态提醒。",
+  "tasks_failed": "无法读取定时任务和跟进。",
+  "watches_failed": "无法读取消息和动态提醒。",
+  "unavailable": "当前助手暂不提供这份列表。",
+  "scheduled": "时间按本地时区显示。已启用仅表示日程已开启，运行结果以上次记录为准。"
+}

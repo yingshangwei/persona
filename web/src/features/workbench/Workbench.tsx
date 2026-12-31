@@ -1,0 +1,233 @@
+import { lazy, Suspense, useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { t } from "../../i18n";
+import { credentialOwner, errorText, subscribeCredentialOwner } from "../../lib/api";
+import { defaultKnown, messageManager, sameManager, useShownManager } from "../../lib/manager-choice";
+import { onHubEvent } from "../../lib/store";
+import { useRoster } from "../../lib/managers";
+import { navigate } from "../../lib/router";
+import { ONE_PANE, useMedia } from "../../lib/viewport";
+import { Button, cx, Dialog, IconButton, Spinner } from "../../ui/atoms";
+import { Icon } from "../../ui/icons";
+import {
+  listTasks, readTaskDetail, resolveTargetTasksCapability, taskStatusLabel, taskWaitWords,
+  type TaskDetailsResponse, type TaskSummary,
+} from "../tasks";
+import { WorkbenchComposer } from "./WorkbenchComposer";
+import { WorkbenchAnswer } from "./WorkbenchAnswer";
+import { WorkbenchMonitors } from "./WorkbenchMonitors";
+import { appendRows, keyFor, nextKey, type ListView, type View } from "./workbench-model";
+
+const Detail = lazy(() => import("../../views/tasks/TaskDetailView").then(m => ({ default: m.TaskDetailView })));
+
+interface Props {
+  manager?: string;
+  onToggleSidebar?: () => void;
+}
+
+interface Context {
+  manager: string;
+  owner: string;
+}
+
+export function Workbench({ manager, onToggleSidebar }: Props) {
+  const shown = useShownManager();
+  const owner = useSyncExternalStore(subscribeCredentialOwner, credentialOwner, credentialOwner);
+  const target = manager || shown;
+  return (
+    <div className="flex h-full min-h-0 flex-1 flex-col bg-page text-ink" data-testid="workbench">
+      <header className="flex shrink-0 items-center gap-2 border-b border-line bg-surface px-3 py-2">
+        {onToggleSidebar && <IconButton icon="sidebar" label={t("app.sidebar")} onClick={onToggleSidebar} />}
+        <h1 className="hidden shrink-0 text-card-title font-semibold md:block">{t("workbench.title")}</h1>
+        <div className="mx-auto min-w-0 flex-1"><WorkbenchComposer manager={target} /></div>
+        <IconButton icon="x" label={t("workbench.back")} onClick={() => navigate({ name: "tasks", manager: target })} />
+      </header>
+      {target ? <Workspace key={JSON.stringify([owner, target])} owner={owner} manager={target} /> : <Spinner />}
+    </div>
+  );
+}
+
+function Workspace(ctx: Context) {
+  const [view, setView] = useState<View>("needs_you");
+  return (
+    <>
+      <nav className="flex shrink-0 gap-1 overflow-x-auto border-b border-line bg-surface px-3 py-2" aria-label={t("workbench.title")}>
+        {(["needs_you", "active", "closed", "monitors"] as const).map(value =>
+          <button type="button" key={value} aria-pressed={value === view} onClick={() => setView(value)}
+            className={cx("touch-hit whitespace-nowrap rounded-control px-3 py-2 text-meta font-medium",
+              view === value ? "bg-accent-tint text-accent-ink" : "text-ink-2 hover:bg-hover")}>
+            {t(`workbench.${value}`)}
+          </button>
+        )}
+      </nav>
+      {view === "monitors" ? <WorkbenchMonitors manager={ctx.manager} /> :
+        <WorkList key={view} {...ctx} view={view} />}
+    </>
+  );
+}
+
+type List = { rows: TaskSummary[]; next?: string; count: number };
+function WorkList({ owner, manager, view }: Context & { view: ListView }) {
+  const narrow = useMedia(ONE_PANE);
+  const [list, setList] = useState<List>();
+  const [focus, setFocus] = useState<string>();
+  const [opened, setOpened] = useState(false);
+  const [error, setError] = useState<string>();
+  const [busy, setBusy] = useState(false);
+  const active = useRef<AbortController | null>(null);
+  const load = useCallback(async (page?: List) => {
+    active.current?.abort();
+    const controller = new AbortController();
+    active.current = controller;
+    setBusy(true);
+    setError(undefined);
+    try {
+      const reply = await listTasks({ owner, manager, filter: view, limit: 50, cursor: page?.next, signal: controller.signal });
+      if (controller.signal.aborted || owner !== credentialOwner() || reply.notModified) return;
+      const { tasks, counts, next_cursor } = reply.data;
+      const rows = appendRows(page?.rows ?? [], tasks, manager);
+      const count = view === "active" ? counts.open : view === "closed" ? counts.closed : counts.needs_you;
+      setList({ rows, count, next: next_cursor && next_cursor !== page?.next ? next_cursor : undefined });
+      setFocus(old => rows.some(row => keyFor(row) === old) ? old : rows[0] && keyFor(rows[0]));
+    } catch (e) {
+      if (!controller.signal.aborted) setError(errorText(e));
+    } finally {
+      if (active.current === controller) {
+        active.current = null;
+        setBusy(false);
+      }
+    }
+  }, [manager, owner, view]);
+
+  useEffect(() => {
+    void load();
+    let timer: number | undefined;
+    const refresh = () => {
+      window.clearTimeout(timer);
+      if (!document.hidden) timer = window.setTimeout(() => void load(), 250);
+    };
+    const off = onHubEvent("todos", message => {
+      if (!defaultKnown() || sameManager(manager, messageManager(message))) refresh();
+    });
+    const reconnect = onHubEvent("hello", refresh);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      document.removeEventListener("visibilitychange", refresh);
+      off();
+      reconnect();
+      window.clearTimeout(timer);
+      active.current?.abort();
+    };
+  }, [load, manager]);
+
+  const rows = list?.rows ?? [];
+  const selected = rows.find(row => keyFor(row) === focus);
+  const next = focus && nextKey(rows, focus);
+  const pick = (row: TaskSummary) => {
+    setFocus(keyFor(row));
+    setOpened(true);
+  };
+  const advance = () => {
+    if (next) setFocus(next);
+    void load();
+  };
+  const detailVisible = !!(opened && selected && narrow);
+  return (
+    <div className="flex min-h-0 flex-1">
+      {!detailVisible && (
+        <div className="flex min-h-0 min-w-0 flex-col border-r border-line bg-surface" style={{ width: narrow ? "100%" : "32%" }}>
+          <div className="flex shrink-0 items-center justify-between gap-2 px-4 py-3">
+            <h2 className="text-meta font-semibold">{list ? t("workbench.count", { count: list.count }) : t(`workbench.${view}`)}</h2>
+            <IconButton icon="retry" disabled={busy} label={t("tasks-core.refresh")} onClick={() => void load()} />
+          </div>
+          <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
+            {error && <p role="alert" className="break-words p-2 text-label text-red">{error}</p>}
+            {busy && !list && <Spinner />}
+            {list && !rows.length && !error && <p className="p-3 text-meta text-ink-2">{t("workbench.empty")}</p>}
+            {rows.map(row =>
+              <button type="button" key={keyFor(row)} onClick={() => pick(row)}
+                className={cx("mb-1 block w-full rounded-card p-3 text-start", row === selected && !narrow ? "bg-accent-tint" : "hover:bg-hover")}
+                aria-current={row === selected && !narrow ? "true" : undefined}>
+                <span className="line-clamp-2 text-meta font-medium [overflow-wrap:anywhere]">{row.title}</span>
+                <span className="mt-1 block truncate text-label text-ink-2">{taskStatusLabel(row)}</span>
+              </button>)}
+            {list?.next && <Button disabled={busy} onClick={() => void load(list)}>{t("workbench.more")}</Button>}
+          </div>
+        </div>
+      )}
+      {selected && (!narrow || opened) && (
+        <div className="min-w-0 flex-1 overflow-y-auto">
+          <div className="mx-auto max-w-3xl p-4 sm:p-6">
+            {narrow && <Button icon="arrowLeft" onClick={() => setOpened(false)}>{t("workbench.list")}</Button>}
+            {narrow && error && <p role="alert" className="text-label text-red">{error}</p>}
+            <WorkItem key={keyFor(selected)} row={selected} owner={owner} onAnswered={advance} onRefresh={load}
+              onSkip={next ? () => setFocus(next) : undefined} />
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function WorkItem({ row, owner, onAnswered, onSkip, onRefresh }: {
+  row: TaskSummary;
+  owner: string;
+  onAnswered: () => void;
+  onRefresh: () => void;
+  onSkip?: () => void;
+}) {
+  const roster = useRoster();
+  const [detail, setDetail] = useState<TaskDetailsResponse>();
+  const [error, setError] = useState<string>();
+  const [attempt, setAttempt] = useState(0);
+  const [showDetail, setShowDetail] = useState(false);
+  const open = () => setShowDetail(true);
+  const capability = resolveTargetTasksCapability({ roster, linkManager: row.manager });
+  useEffect(() => {
+    const controller = new AbortController();
+    setError(undefined);
+    readTaskDetail(row.id, { manager: row.manager, owner, signal: controller.signal, dedupe: false })
+      .then(data => {
+        if (controller.signal.aborted || owner !== credentialOwner()) return;
+        if (data.task?.id !== row.id || data.task.manager !== row.manager) {
+          setError(t("workbench.changed"));
+          return;
+        }
+        setDetail(data);
+      }).catch(e => { if (!controller.signal.aborted) setError(errorText(e)); });
+    return () => controller.abort();
+  }, [row, owner, attempt]);
+  const task = detail?.task;
+  const summary = detail?.recap?.summary || detail?.rounds?.find(r => r.summary)?.summary || task?.notes;
+  const wait = taskWaitWords((task ?? row).wait);
+  return (
+    <section aria-label={row.title} className="min-w-0 [overflow-wrap:anywhere]">
+      <div className="my-3 flex items-center justify-between gap-2 text-label text-ink-2">
+        <span className="flex min-w-0 items-center gap-2"><Icon name="inbox" size={16} />{taskStatusLabel(task ?? row)}</span>
+        <Button size="sm" onClick={open}>{t("workbench.details")}</Button>
+      </div>
+      <div className="rounded-card border border-line bg-surface p-4 shadow-sm sm:p-6">
+        <h2 className="mb-3 text-card-title font-semibold">{task?.title || row.title}</h2>
+        {error ? <div role="alert"><p className="mb-3 text-meta text-red">{error}</p>
+          <Button onClick={() => setAttempt(x => x + 1)}>{t("tasks-core.refresh")}</Button></div> :
+          !task ? <Spinner /> : <>
+            {wait && <p className="mb-3 whitespace-pre-wrap text-meta text-ink-2">{wait}</p>}
+            {summary && <details className="mb-4 rounded-control bg-inset p-3 text-meta">
+              <summary className="cursor-pointer">{t("workbench.context")}</summary>
+              <p className="mt-2 whitespace-pre-wrap text-ink-2">{summary}</p>
+            </details>}
+            <WorkbenchAnswer task={task} canWrite={capability.canWrite} openDetail={open} onAnswered={onAnswered} />
+          </>}
+        {onSkip && <div className="mt-4 flex justify-end border-t border-line pt-3">
+          <Button size="sm" onClick={onSkip}>{t("workbench.later")}</Button></div>}
+      </div>
+      <Dialog open={showDetail} title={t("workbench.details")} closeOnBack onClose={() => setShowDetail(false)} width={960}>
+        {showDetail && <div className="flex h-[70dvh] min-h-0 flex-col">
+          <Suspense fallback={<Spinner />}>
+            <Detail taskId={row.id} manager={row.manager} canWrite={capability.canWrite}
+              onMutated={onRefresh} onDeleted={() => { setShowDetail(false); onRefresh(); }} />
+          </Suspense>
+        </div>}
+      </Dialog>
+    </section>
+  );
+}

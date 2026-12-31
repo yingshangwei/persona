@@ -87,7 +87,7 @@ export type Route =
   // progress board (#12713). Either view keeps the open to-do beside it.
   | ({ name: "todos"; view?: "list" | "calendar" | "board"; mode?: "day" | "week" | "month" | "year"; date?: string } & TaskAddress)
   // Core Task Kernel flat list and independent (manager, id) cold-read detail (#19908).
-  | ({ name: "tasks" } & TaskAddress)
+  | ({ name: "tasks"; workbench?: true } & TaskAddress)
   | { name: "extension"; extension: string; ui: string; state?: string }
   // the source subscription pages (#2041), their first state in ?state=
   | { name: "subscriptions" }
@@ -267,6 +267,10 @@ export function parse(path: string, search = "", hash = ""): Route {
     const state = new URLSearchParams(search).get("state");
     return state ? { name: "extension", extension: p[1], ui: p[2], state } : { name: "extension", extension: p[1], ui: p[2] };
   }
+  if (p[0] === "workbench" && !p[1]) {
+    const manager = new URLSearchParams(search).get("manager")?.trim();
+    return { name: "tasks", workbench: true, ...(manager && { manager }) };
+  }
   if (p[0] === "tasks") {
     return { name: "tasks", ...taskAddress(new URLSearchParams(search), p[1]) };
   }
@@ -408,6 +412,7 @@ export function routePath(r: Route): string {
       const q = new URLSearchParams();
       writeTaskScope(q, r);
       const query = q.toString();
+      if (r.workbench) return query ? "/workbench?" + query : "/workbench";
       return `/tasks${r.id ? `/${encodeURIComponent(r.id)}` : ""}${query ? `?${query}` : ""}`;
     }
     case "todos": {

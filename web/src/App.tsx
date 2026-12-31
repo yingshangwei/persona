@@ -140,6 +140,7 @@ const ArtifactSignIn = lazyPage(() => import("./views/artifacts/ArtifactSignIn")
 const FileOpenPage = lazyPage(() => import("./views/FileOpenPage").then((m) => m.FileOpenPage));
 const Knowledge = lazyPage(() => import("./views/knowledge/Knowledge").then((m) => m.Knowledge), { routes: ["kb"] });
 const TasksBasicPage = lazyPage(() => import("./views/tasks/TasksBasicPage").then((m) => m.TasksBasicPage), { routes: ["tasks"] });
+const Workbench = lazyPage(() => import("./features/workbench/Workbench").then((m) => m.Workbench), { listed: false });
 const ScopedTasksPage = lazyPage(() => import("./views/TodosLinkPages").then((m) => m.ScopedTasksPage), { listed: false });
 // an address that is no page (lib/router.ts "not-found"): loaded only by one
 const NotFound = lazyPage(() => import("./views/NotFound").then((m) => m.NotFound));
@@ -838,7 +839,9 @@ function Shell({ onSignIn }: { onSignIn: () => void }) {
       main = <TodosSplitGate route={route} onToggleSidebar={toggle} />;
       break;
     case "tasks":
-      main = route.conversation || route.direction
+      main = route.workbench
+        ? <Workbench manager={route.manager} onToggleSidebar={toggle} />
+        : route.conversation || route.direction
         ? <ScopedTasksPage route={route} onToggleSidebar={toggle} />
         : <TasksBasicPage selectedId={route.id} manager={route.manager} onToggleSidebar={toggle} />;
       break;

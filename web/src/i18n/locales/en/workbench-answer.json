@@ -1,0 +1,10 @@
+{
+  "open": "View task",
+  "detail": "Open the task to review it and see what you can do next.",
+  "custom": "Write an answer",
+  "confirm": "Send answer",
+  "explain": "Ask for context",
+  "stale": "This question has changed or was already answered. Open the task to check.",
+  "failed": "Couldn't send your answer. It's still here. Check it and retry.",
+  "uncertain": "Delivery is unconfirmed. Your answer is still here. Check the task before sending again."
+}

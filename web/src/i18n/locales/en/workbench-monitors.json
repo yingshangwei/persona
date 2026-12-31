@@ -1,0 +1,20 @@
+{
+  "title": "Monitoring",
+  "manage": "Manage schedules",
+  "other_manager": "Switch to the corresponding assistant to manage schedules.",
+  "tasks": "Scheduled tasks and one-time follow-ups",
+  "watches": "Message and activity watches",
+  "read_at": "Checked at {time}",
+  "enabled": "Enabled",
+  "unknown": "Status unknown",
+  "no_next": "Next run time unconfirmed",
+  "no_run": "No run recorded",
+  "unknown_match": "Last match time unconfirmed",
+  "execution_error": "Check the execution settings in Schedules.",
+  "empty_tasks": "No scheduled tasks or follow-ups.",
+  "empty_watches": "No message or activity watches.",
+  "tasks_failed": "Couldn’t load scheduled tasks and follow-ups.",
+  "watches_failed": "Couldn’t load message and activity watches.",
+  "unavailable": "This list is unavailable for the current assistant.",
+  "scheduled": "Times are local. Enabled means the schedule is on. See the last run for its outcome."
+}
