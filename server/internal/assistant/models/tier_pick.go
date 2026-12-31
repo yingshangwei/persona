@@ -55,7 +55,7 @@ type TierFacts struct {
 	legacyLaunch                     bool
 	effectiveDefault                 bool // unnamed launch with collaboration roles enabled
 	runtimeOverride, channelOverride string
-	effortRejected                   map[int]string
+	launchRejected                   map[int]string
 }
 
 // TierPick is the candidate chosen for a start on a tier, and why.
@@ -81,7 +81,7 @@ type TierPick struct {
 	// Bypass leaves an explicitly named launcher alone: the tier neither validates nor fills this start.
 	Bypass           bool
 	executionMatches []bool
-	effortRejected   map[int]string
+	launchRejected   map[int]string
 	// ResolvedModel is the caller's explicit model as accepted by the launcher's catalog (its resolved spelling).
 	ResolvedModel string
 }
@@ -194,7 +194,7 @@ func (s *Component) pickTierCandidateKeeping(ctx context.Context, p *ModelProfil
 	list := slices.Clone(configured)
 	pick := TierPick{Profile: p.ID, Active: active, Name: name, description: t.Description, Policy: t.Policy(),
 		Balanced: t.Balanced && t.Policy() == CandidatePolicyPace, Of: len(list), Reason: TierReasonOnly,
-		effortRejected: facts.effortRejected}
+		launchRejected: facts.launchRejected}
 	if !rolesEnabled && facts.Launcher != "" && facts.Launcher != list[0].Launcher {
 		pick.Candidate, pick.Bypass = -1, true
 		return pick, nil
@@ -229,7 +229,7 @@ func (s *Component) pickTierCandidateKeeping(ctx context.Context, p *ModelProfil
 		}
 	}
 	avail := s.dispatchAvailability(ctx, facts.Machine, facts.TaskDispatch)
-	if !s.keepTierCandidate(ctx, p, avail, facts.Keep, &pick, list) && (len(t.List()) > 1 || len(facts.effortRejected) > 0) {
+	if !s.keepTierCandidate(ctx, p, avail, facts.Keep, &pick, list) && (len(t.List()) > 1 || len(facts.launchRejected) > 0) {
 		usable := s.chooseTierCandidate(ctx, avail, &pick, list, -1)
 		if !usable && (allTierModelsRejected(pick.Checks) || pick.Candidate < 0) {
 			return TierPick{}, s.tierCandidatesRejected(ctx, name, pick.Checks)
@@ -329,7 +329,7 @@ func (s *Component) chooseTierCandidate(ctx context.Context, avail *launcherAvai
 	usable := -1
 	for i, c := range list {
 		check := TierCandidateCheck{Index: i, Launcher: c.Launcher, Model: c.Model}
-		if reason, rejected := pick.effortRejected[i]; rejected {
+		if reason, rejected := pick.launchRejected[i]; rejected {
 			check.ModelRejected, check.Reason = true, reason
 		} else if !pick.matchesExecution(i) {
 			// The caller explicitly selected a different way to run this role.

@@ -911,3 +911,56 @@ func TestTierViewsAndSnapshotDisplayConcreteResolvedModelNames(t *testing.T) {
 		t.Fatalf("assistant snapshot missing concrete tier->model mapping:\n%s", snap)
 	}
 }
+
+func TestAutomaticPlacementDoesNotMistakeMissingLoadForIdle(t *testing.T) {
+	svc, hub, devs, st := newIntegrationService(t, map[string]any{"enabled": true})
+	// A node listing with source "persona" needs its matching managed launcher.
+	if err := st.PutSetting(context.Background(), models.LaunchersManagedKey, []models.StoredLauncher{
+		{ManagedLauncher: proto.ManagedLauncher{Name: "fast", Agent: "codex", Model: "gpt-6.2-sol"}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// Give both workers equal disk, memory and task utilization. The first worker
+	// alphabetically lacks a load reading. Both have the same launcher and checkout.
+	hub.mu.Lock()
+	hub.sessions["healthy-disk"] = nil
+	hub.mu.Unlock()
+	devs.mu.Lock()
+	devs.samples["healthy-disk"] = makeSample(0, 32, 12, 0)
+	devs.samples["healthy-disk"].Load = nil
+	devs.samples["low-disk"] = makeSample(1, 32, 12, 0)
+	devs.mu.Unlock()
+
+	res := svc.Tool(context.Background(), assistant.ToolCall{
+		MachineID: "hub-box", SessionID: "main-sess", Name: "task_plan",
+		Arguments: json.RawMessage(`{"tasks":[{
+			"title":"Check the build","prompt":"Verify the report","cwd":"/home/dev/repo",
+			"role":"worker","readonly":true,"user_requested":true,"launcher":"fast",
+			"goal":"Check the build","why":"Review the latest build"
+		}]}`),
+	})
+	if res.IsError {
+		t.Fatalf("task_plan failed: %+v", res)
+	}
+	select {
+	case picked := <-hub.starts:
+		if picked != "low-disk" {
+			t.Fatalf("selected %q, want the worker with measured load", picked)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("no worker received the task")
+	}
+	hub.mu.Lock()
+	raw := hub.lastStart
+	hub.mu.Unlock()
+	var start struct {
+		Launcher string `json:"launcher"`
+		Cwd      string `json:"cwd"`
+	}
+	if err := json.Unmarshal(raw, &start); err != nil {
+		t.Fatal(err)
+	}
+	if start.Launcher != "fast" || start.Cwd != "/home/dev/repo" {
+		t.Fatalf("unexpected worker start: %+v", start)
+	}
+}

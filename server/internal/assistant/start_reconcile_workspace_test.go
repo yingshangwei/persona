@@ -278,7 +278,8 @@ func TestAutoRetryNeverAdoptsClosedTodoSession(t *testing.T) {
 	var calls atomic.Int32
 	var startCwd string
 	f.mu.Lock()
-	f.failStart = context.DeadlineExceeded
+	// This case needs a safe second dispatch. An unqualified deadline leaves delivery uncertain.
+	f.failStart = rpc.NotSent(context.DeadlineExceeded)
 	f.onStart = func(_ *fakeHub, a map[string]any) {
 		calls.Add(1)
 		if cwd, _ := a["cwd"].(string); cwd != "" && startCwd == "" {

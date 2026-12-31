@@ -630,3 +630,29 @@ func TestAdmissionDirectionCapDeniesThird(t *testing.T) {
 		})
 	}
 }
+
+func TestAdmissionLoadTiebreakerAndAudit(t *testing.T) {
+	s, _, d := admissionHub(t)
+	healthyIdle(d)
+	d.machines["busy"] = admissionMachine(8)
+	d.samples["busy"] = admissionSample(0, 16<<30, 6<<30, 2)
+	d.samples["busy"].Load = nil
+	pl := newPlacement("auto", "enforce")
+	ctx := context.WithValue(context.Background(), placementKey{}, pl)
+	got, ok := s.recommendMachine(ctx, "", nil)
+	if !ok || got.ID != "idle" {
+		t.Fatalf("expected measured idle over unknown busy, got %q", got.ID)
+	}
+	if pl.candidate("busy").LoadPerCore != nil {
+		t.Fatal("missing load reported as a measured value")
+	}
+	zero := 0.0
+	d.samples["busy"].Load = &zero
+	got, ok = s.recommendMachine(ctx, "", nil)
+	if !ok || got.ID != "busy" {
+		t.Fatalf("expected a measured zero load to win, got %q", got.ID)
+	}
+	if load := pl.candidate("busy").LoadPerCore; load == nil || *load != 0 {
+		t.Fatal("measured zero missing from placement audit")
+	}
+}

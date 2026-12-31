@@ -249,3 +249,27 @@ func TestBuildScopedRecommendationsRedactsAdmissionProcsCount(t *testing.T) {
 		t.Fatalf("ResolveWorkingCount(excludeSpaces=false, claudeProcs=5) = %v, want 5", got)
 	}
 }
+
+func TestLoadTiebreakerPreservesUnknownAndZero(t *testing.T) {
+	score := func(id string, load *float64, cores, active int) CandidateScore {
+		s, ok := ScoreCandidate(id, 16*giB, nil, active, load, cores)
+		if !ok {
+			t.Fatalf("unknown load must not exclude %q", id)
+		}
+		return s
+	}
+	candidates := []CandidateScore{
+		score("a-unreported", nil, 8, 0),
+		score("b-no-cores", f64(0.1), 0, 0),
+		score("c-higher", f64(1), 4, 0),
+		score("d-lower", f64(1), 8, 0),
+		score("e-zero", f64(0), 8, 0),
+		score("f-busier", f64(0), 8, 1),
+	}
+	slices.SortFunc(candidates, CompareScores)
+	for i, want := range []string{"e-zero", "d-lower", "c-higher", "a-unreported", "b-no-cores", "f-busier"} {
+		if got := candidates[i].MachineID(); got != want {
+			t.Fatalf("position %d = %s, want %s", i, got, want)
+		}
+	}
+}

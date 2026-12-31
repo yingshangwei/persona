@@ -67,6 +67,7 @@ type CandidateScore struct {
 	availableMemoryBytes int64
 	diskFreeGiB          int64 // -1 when disk metrics are unreported
 	loadPerCore          float64
+	hasLoad              bool
 }
 
 // MachineID returns the scored candidate's machine identifier.
@@ -75,8 +76,14 @@ func (s CandidateScore) MachineID() string { return s.machineID }
 // SlotRatio returns the candidate's active-to-effective-slots ratio.
 func (s CandidateScore) SlotRatio() float64 { return s.slotRatio }
 
-// LoadPerCore returns the candidate's 1-minute load per core (0 when unreported).
-func (s CandidateScore) LoadPerCore() float64 { return s.loadPerCore }
+// LoadPerCore keeps a measured zero distinct from an unavailable reading.
+func (s CandidateScore) LoadPerCore() *float64 {
+	if !s.hasLoad {
+		return nil
+	}
+	load := s.loadPerCore
+	return &load
+}
 
 // EffectiveDiskFree extracts the bottleneck free disk space from a node's sample.
 // When writable per-mount disks are reported (#25916), the disk with the least free space wins;
@@ -144,7 +151,8 @@ func ScoreCandidate(machineID string, availableMemoryBytes int64, diskFreeBytes 
 	slotRatio := float64(act) / effectiveSlots
 	ratioBucket := int64(math.Round(slotRatio * RatioBucketScale))
 	loadRate := 0.0
-	if load1M != nil && cores > 0 {
+	hasLoad := load1M != nil && cores > 0
+	if hasLoad {
 		loadRate = *load1M / float64(cores)
 	}
 	return CandidateScore{
@@ -155,6 +163,7 @@ func ScoreCandidate(machineID string, availableMemoryBytes int64, diskFreeBytes 
 		availableMemoryBytes: availableMemoryBytes,
 		diskFreeGiB:          diskFreeGiB,
 		loadPerCore:          loadRate,
+		hasLoad:              hasLoad,
 	}, true
 }
 
@@ -163,7 +172,7 @@ func ScoreCandidate(machineID string, availableMemoryBytes int64, diskFreeBytes 
 //  2. Effective working-to-slot ratio bucket ascending
 //  3. Available memory descending
 //  4. Free disk GiB descending (unreported = -1, preserving transitivity)
-//  5. 1-minute load per core ascending
+//  5. 1-minute load per core ascending, unreported last
 //  6. Machine ID ascending
 func CompareScores(a, b CandidateScore) int {
 	if c := cmp.Compare(a.diskTier, b.diskTier); c != 0 {
@@ -177,6 +186,12 @@ func CompareScores(a, b CandidateScore) int {
 	}
 	if c := cmp.Compare(b.diskFreeGiB, a.diskFreeGiB); c != 0 {
 		return c
+	}
+	if a.hasLoad != b.hasLoad {
+		if a.hasLoad {
+			return -1
+		}
+		return 1
 	}
 	if c := cmp.Compare(a.loadPerCore, b.loadPerCore); c != 0 {
 		return c
@@ -455,11 +470,9 @@ func BuildHeadroomAndScore(machineID string, availMem, totalMem int64, diskFree,
 	if !ok {
 		return h, nil
 	}
-	ratio, loadRate := score.slotRatio, score.loadPerCore
+	ratio := score.slotRatio
 	h.SlotRatio = &ratio
-	if load1M != nil && cores > 0 {
-		h.LoadPerCore = &loadRate
-	}
+	h.LoadPerCore = score.LoadPerCore()
 	return h, &score
 }
 
@@ -527,11 +540,8 @@ func BuildScopedRecommendations(inputs []RecommendationInput, lang i18n.Lang, ex
 		h := cloneHeadroom(row.in.headroom)
 		if h != nil {
 			ratio := row.score.slotRatio
-			loadPerCore := row.score.loadPerCore
 			h.SlotRatio = &ratio
-			if h.Load1M != nil && h.Cores != nil && *h.Cores > 0 {
-				h.LoadPerCore = &loadPerCore
-			}
+			h.LoadPerCore = row.score.LoadPerCore()
 		}
 		out = append(out, assistantwire.MachinePlacementRecommendation{
 			MachineID: wireids.MachineID(row.in.machineID),

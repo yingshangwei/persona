@@ -514,8 +514,8 @@ func (s *Service) rankedAdmissionMachines(ctx context.Context, except string, su
 		}
 		if p != nil {
 			c := p.candidate(d.ID)
-			loadRate, avail, ratio, act := score.LoadPerCore(), facts.available, score.SlotRatio(), working
-			c.LoadPerCore, c.FreeBytes, c.DiskFreeBytes, c.WorkingAgents, c.SlotRatio = &loadRate, &avail, facts.diskFree, &act, &ratio
+			avail, ratio, act := facts.available, score.SlotRatio(), working
+			c.LoadPerCore, c.FreeBytes, c.DiskFreeBytes, c.WorkingAgents, c.SlotRatio = score.LoadPerCore(), &avail, facts.diskFree, &act, &ratio
 		}
 		candidates = append(candidates, candidate{d: d, score: score})
 	}

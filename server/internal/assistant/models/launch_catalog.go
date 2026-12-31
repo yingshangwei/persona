@@ -608,22 +608,67 @@ func (c *Component) resolvedStartAgent(ctx context.Context, machine string, list
 	return StartAgent{Agent: r.Runtime, Snapshot: snap}
 }
 
+// taskCandidateRefusal allows a new task to try another member of its own role when the
+// chosen runtime cannot satisfy the request. The caller's constraints must survive the
+// switch. A read-only default on just one candidate is not a task-wide constraint.
+func taskCandidateRefusal(req LaunchResolveReq, pick *TierPick, err error) string {
+	if req.EntryPoint != "task_plan" || req.Keep != nil || req.KeepLegacyDefaults || pick.Of < 2 ||
+		pick.QuotaBlocked || pick.Candidate < 0 || pick.Candidate >= len(pick.Checks) || !pick.Checks[pick.Candidate].Available {
+		return ""
+	}
+	var refused *assistantwire.LaunchRefusalError
+	if errors.As(err, &refused) {
+		switch refused.Code {
+		case assistantwire.LaunchFailSpeedUnsupported:
+			return err.Error()
+		case assistantwire.LaunchFailRuntimeUnavailable:
+			if dispatchcap.IsPlanCapability(req.Draft.Capability) {
+				return err.Error()
+			}
+		}
+	}
+	var ro *rpc.Error
+	if req.FailClosedReadonly && errors.As(err, &ro) && ro.Code == "readonly_unsupported" &&
+		(pick.Tier.Readonly || req.Caller.Ceiling == "readonly" || dispatchcap.ReadonlyIntent(req.Draft.ReadonlyWork, req.Draft.LegacyPermissionMode, req.Draft.Capability)) {
+		machine := req.Draft.Machine
+		if req.Target != nil {
+			machine = req.Target.ID
+		}
+		return i18n.T(req.Lang, "assistant-execution.refusal_readonly_unsupported", i18n.Args{"runtime": i18n.Verbatim(pick.Tier.Launcher), "machine": i18n.Verbatim(machine)})
+	}
+	return ""
+}
+
 // ResolveLaunch is the single unified server-side pipeline: draftFrom<entry> -> launch.Resolve -> ResolvedLaunchWire.
 func (c *Component) ResolveLaunch(ctx context.Context, req LaunchResolveReq) (assistantwire.ResolvedLaunchWire, *TierPick, error) {
-	allowTierEffortFallback := req.TaskDispatch && strings.TrimSpace(req.Draft.Launcher) == "" &&
+	allowTierFallback := req.TaskDispatch && strings.TrimSpace(req.Draft.Launcher) == "" &&
 		strings.TrimSpace(req.Draft.Runtime) == "" && strings.TrimSpace(req.Draft.Channel) == "" &&
 		strings.TrimSpace(req.Draft.Model) == "" && strings.TrimSpace(req.Draft.Effort) == ""
 	var rejected map[int]string
 	var refusals []error
+	var rejectedEffort bool
+	req.Lang = cmp.Or(req.Lang, c.RequestCtxLang(ctx))
 	for {
-		wire, pick, err := c.resolveLaunch(ctx, req, allowTierEffortFallback, rejected)
-		if err == nil || !allowTierEffortFallback {
+		wire, pick, err := c.resolveLaunch(ctx, req, allowTierFallback, rejected, rejectedEffort)
+		// With no usable candidates the picker normally lets the first launcher explain
+		// its refusal. After a capability failure, never turn that into an unhealthy fallback.
+		if len(refusals) > 0 && pick != nil && !pick.QuotaBlocked &&
+			pick.Candidate >= 0 && pick.Candidate < len(pick.Checks) && !pick.Checks[pick.Candidate].Available {
+			return assistantwire.ResolvedLaunchWire{}, pick, errors.Join(refusals...)
+		}
+		if err == nil || !allowTierFallback {
 			return wire, pick, err
 		}
-		if !IsEffortRefusal(err) || pick == nil || pick.Bypass {
+		if pick == nil || pick.Bypass {
 			if len(refusals) > 0 && pick == nil {
 				return wire, pick, errors.Join(refusals...)
 			}
+			return wire, pick, err
+		}
+		reason := err.Error()
+		if IsEffortRefusal(err) {
+			rejectedEffort = true
+		} else if reason = taskCandidateRefusal(req, pick, err); reason == "" {
 			return wire, pick, err
 		}
 		if rejected == nil {
@@ -633,15 +678,15 @@ func (c *Component) ResolveLaunch(ctx context.Context, req LaunchResolveReq) (as
 			return wire, pick, errors.Join(refusals...)
 		}
 		refusals = append(refusals, err)
-		rejected[pick.Candidate] = err.Error()
+		rejected[pick.Candidate] = reason
 		if len(rejected) >= pick.Of {
 			return wire, pick, errors.Join(refusals...)
 		}
 	}
 }
 
-func (c *Component) resolveLaunch(ctx context.Context, req LaunchResolveReq, allowTierEffortFallback bool, rejected map[int]string) (assistantwire.ResolvedLaunchWire, *TierPick, error) {
-	lang, draftIn := cmp.Or(req.Lang, c.RequestCtxLang(ctx)), req.Draft
+func (c *Component) resolveLaunch(ctx context.Context, req LaunchResolveReq, allowTierEffortFallback bool, rejected map[int]string, rejectedEffort bool) (assistantwire.ResolvedLaunchWire, *TierPick, error) {
+	lang, draftIn := req.Lang, req.Draft
 	targetMachine, targetDev, hasTargetDev := strings.TrimSpace(draftIn.Machine), assistantwire.Device{}, false
 	if req.Target != nil && (targetMachine == "" || req.Target.ID == targetMachine || strings.EqualFold(req.Target.Name, targetMachine)) {
 		targetDev, hasTargetDev, targetMachine, draftIn.Machine = *req.Target, true, req.Target.ID, req.Target.ID
@@ -947,7 +992,7 @@ func (c *Component) resolveLaunch(ctx context.Context, req LaunchResolveReq, all
 			}),
 		}
 	}
-	if pick != nil && (effortAdjusted || len(rejected) > 0 || allowTierEffortFallback && !pick.Bypass && wire.Effort == "none" && wire.WireEffort == "") {
+	if pick != nil && (effortAdjusted || rejectedEffort || allowTierEffortFallback && !pick.Bypass && wire.Effort == "none" && wire.WireEffort == "") {
 		pick.Tier.Effort = wire.Effort
 		if pick.Args == nil {
 			pick.Args = make(map[string]any)
@@ -1057,7 +1102,7 @@ func (c *Component) selectLaunch(ctx context.Context, req *LaunchResolveReq, dra
 			Machine: targetMachine, Launcher: strings.TrimSpace(draftIn.Launcher), Model: strings.TrimSpace(draftIn.Model), Keep: req.Keep, TaskDispatch: req.TaskDispatch,
 			effectiveDefault: useDefaultRole, legacyLaunch: !rolesEnabled,
 			runtimeOverride: strings.TrimSpace(draftIn.Runtime), channelOverride: strings.TrimSpace(draftIn.Channel),
-			effortRejected: rejected,
+			launchRejected: rejected,
 		}
 		if rolesEnabled && (useDefaultRole || req.retryDefaultRole) && !hasLaunchSelection(facts.Launcher, facts.runtimeOverride, facts.channelOverride) {
 			facts.Launcher = strings.TrimSpace(spaceDefs.Launcher)

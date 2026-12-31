@@ -11,8 +11,10 @@ import (
 	"github.com/nwverse/persona/server/internal/apierr"
 	"github.com/nwverse/persona/server/internal/assistant/models"
 	"github.com/nwverse/persona/server/internal/assistant/startfailure"
+	"github.com/nwverse/persona/server/internal/devicewire"
 	"github.com/nwverse/persona/server/internal/i18n"
 	"github.com/nwverse/persona/server/internal/modelretry"
+	"github.com/nwverse/persona/server/internal/nodeproto"
 	"github.com/nwverse/persona/server/internal/proto"
 	"github.com/nwverse/persona/server/internal/rpc"
 	"github.com/nwverse/persona/server/internal/taskworkspace"
@@ -40,7 +42,7 @@ func (s *Service) autoRetryBackoff() []time.Duration {
 // autoRetryableStart: err is a failed start the hub retries by itself (see above). The waits and gates a start can
 // stop on (blockers, admission, a busy workspace, a gateway's quota) are not failures and never come here retried.
 func autoRetryableStart(err error) bool {
-	if err == nil {
+	if err == nil || errors.Is(err, context.Canceled) {
 		return false
 	}
 	var (
@@ -68,14 +70,25 @@ func autoRetryableStart(err error) bool {
 		return false
 	}
 	var re *rpc.Error
-	if errors.As(err, &re) && re.Code != "" && re.Code != proto.CodeTerminalNotReady {
-		return false // a coded answer from the node says what it found
+	if errors.As(err, &re) {
+		switch re.Code {
+		case devicewire.CodeNodeReconnecting, nodeproto.CodeRestarting:
+			// Both reject the request before the node starts work. A contradictory receipt wins.
+			return len(re.Data) == 0 || nodeDelivered(err) == "none"
+		case "":
+			if re.Message == context.Canceled.Error() {
+				return false
+			}
+		case proto.CodeTerminalNotReady:
+		default:
+			return false // a coded answer from the node says what it found
+		}
 	}
 	var m *i18n.Message
 	if errors.As(err, &m) && !errors.Is(err, errMachineOffline) {
 		return false // the hub's own refusal, in words
 	}
-	if transientStartErr(err) || models.StartWaitEnded(err) || errors.Is(err, errMachineOffline) || errors.Is(err, apierr.ErrOffline) {
+	if errors.Is(err, rpc.ErrSuspended) || transientStartErr(err) || models.StartWaitEnded(err) || errors.Is(err, errMachineOffline) || errors.Is(err, apierr.ErrOffline) {
 		return true
 	}
 	return startfailure.ReadsPassing(err.Error()) // words that read as passing, saying nothing definite
@@ -129,10 +142,22 @@ func (s *Service) startAutoRetriesOf(ctx context.Context, id string) *startAutoR
 	return out
 }
 
-// autoRetryStillWanted: to-do id still waits for this start (nobody closed, cancelled or started it meanwhile).
-func (s *Service) autoRetryStillWanted(id string) bool {
-	t, ok := s.todoNow(id)
-	return ok && t.DoneAt == nil && !t.Cancelled() && len(activeTodoAgents(t)) == 0
+// A dropped write or an uncertain receipt only permits lookup. A timeout
+// before writing is safe to retry, even when it also matches a deadline.
+func startRetryNeedsReceipt(err error) bool {
+	if nodeMayHaveTaken(err) || errors.Is(err, rpc.ErrDropped) {
+		return true
+	}
+	if errors.Is(err, rpc.ErrNotSent) || errors.Is(err, rpc.ErrNotWritten) || nodeDelivered(err) == "none" {
+		return false
+	}
+	return taskStartUnconfirmed(err) || models.StartWaitEnded(err)
+}
+
+// A closed and reopened task belongs to a different start, even if it has no agent yet.
+func (s *Service) autoRetryStillWanted(task *PlanTask) bool {
+	t, ok := s.todoNow(task.TodoID)
+	return ok && todoWaitsForStart(t, task.startSince)
 }
 
 // liveWorkspaceSession reports whether c is a live non-assistant session that
@@ -287,15 +312,16 @@ func (s *Service) autoRetryStart(ctx context.Context, t *PlanTask, retry bool, m
 		delay := modelretry.StartRetryDelay(backoff[n], max(backoff[len(backoff)-1], 5*time.Minute), transcript.ProviderRetryAfter(err.Error(), time.Now()))
 		s.noteStartAutoRetry(context.WithoutCancel(ctx), t.TodoID, n+1, err)
 		s.logf("task %s: start failed for a passing reason (%v); automatic retry %d of %d in %s", t.TodoID, err, n+1, len(backoff), delay)
-		if !modelretry.WaitRetry(ctx, s.runCtx(), delay) || !s.autoRetryStillWanted(t.TodoID) {
+		if !modelretry.WaitRetry(ctx, s.runCtx(), delay) || !s.autoRetryStillWanted(t) {
 			s.logf("task %s: no longer waits for its start or hub stopping; automatic retries stopped", t.TodoID)
 			break
 		}
 		rctx, rcancel := context.WithTimeout(context.WithoutCancel(ctx), t.planStartTimeout())
 		*cancels = append(*cancels, rcancel)
-		if t.startAttempt == nil &&
+		lookupOnly := startRetryNeedsReceipt(err)
+		if (t.startAttempt == nil || lookupOnly) &&
 			startfailure.LaunchCouldHaveStarted(t.StartOpID, t.HandoffID, t.startAttemptAt, t.preStartSessionIDs != nil, t.workspaceErrorStage()) &&
-			(startResultUnknown(err) || taskStartUnconfirmed(err) || t.StartOpID != "") {
+			(lookupOnly || t.StartOpID != "") {
 			m, session, found, pending, listed := s.startedMeanwhile(rctx, *t)
 			if found {
 				s.logf("task %s: the unknown start made session %s/%s; taken as its start", t.TodoID, m, session)
@@ -316,6 +342,15 @@ func (s *Service) autoRetryStart(ctx context.Context, t *PlanTask, retry bool, m
 			if !listed {
 				continue // without the machine's list a retry could open a second Agent: this attempt waits instead
 			}
+		}
+		// An empty list does not prove that an in-flight start failed. Keep polling
+		// for a late session within the same budget, without dispatching again.
+		if lookupOnly {
+			continue
+		}
+		// The owner could have closed and reopened the task during reconciliation.
+		if !s.autoRetryStillWanted(t) || !modelretry.WaitRetry(ctx, s.runCtx(), 0) {
+			break
 		}
 		ctx = rctx
 		t.autoRetrying = true
