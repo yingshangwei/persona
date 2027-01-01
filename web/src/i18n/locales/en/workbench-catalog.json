@@ -1,0 +1,8 @@
+{
+  "title": "Session history",
+  "search": "Search by title, tag, or computer",
+  "copy": "Copy location",
+  "empty": "No session history yet.",
+  "no_matches": "No matching sessions.",
+  "failed": "Couldn’t verify the history index. Refresh to retry."
+}

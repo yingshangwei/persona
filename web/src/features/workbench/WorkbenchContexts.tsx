@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { t } from "../../i18n";
 import { credentialOwner, subscribeCredentialOwner } from "../../lib/api";
 import { useRoster } from "../../lib/managers";
@@ -14,6 +14,8 @@ import { navigate } from "../../lib/router";
 import type { Todo } from "../../lib/todos";
 import type { Session } from "../../lib/types";
 import { Button, cx, Spinner } from "../../ui/atoms";
+
+const WorkbenchCatalog = lazy(() => import("./WorkbenchCatalog"));
 
 // Bind by both physical source and runtime identity, never by a display name.
 // Exclude inactive assignments instead of waking their former owner.
@@ -34,6 +36,7 @@ export function recentSession(session: Pick<Session, "updated_at">, now: number)
 }
 
 export function WorkbenchContexts({manager}: {manager: string}) {
+  const [historyFor, setHistoryFor] = useState<string>();
   const [query, setQuery] = useState("");
   const [device, setDevice] = useState("");
   const [recent, setRecent] = useState(false);
@@ -50,6 +53,8 @@ export function WorkbenchContexts({manager}: {manager: string}) {
   const todos = useScopedTodos();
   const roster = useRoster();
   const owner = useSyncExternalStore(subscribeCredentialOwner, credentialOwner, credentialOwner);
+  const identity = JSON.stringify([owner, manager]);
+  const history = historyFor === identity;
   const todosReady = useStore(s => s.todosLoaded && !s.todosError);
   const [supported, setSupported] = useState<string>();
   const scope = sameManager(shown, manager) && resolveTargetTasksCapability({ roster, linkManager: manager }).canWrite
@@ -85,6 +90,13 @@ export function WorkbenchContexts({manager}: {manager: string}) {
   if (!sameManager(manager, shown)) return <p className="p-4 text-meta text-ink-2">{t("workbench.choose_manager")}</p>;
   return (
     <section className="mx-auto flex min-h-0 w-full max-w-3xl flex-1 flex-col gap-3 p-4" aria-label={t("workbench.contexts")}>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button size="sm" tone={!history ? "primary" : "secondary"} aria-pressed={!history} onClick={() => setHistoryFor(undefined)}>{t("workbench.contexts")}</Button>
+        <Button size="sm" tone={history ? "primary" : "secondary"} aria-pressed={history} onClick={() => setHistoryFor(identity)}>{t("workbench-catalog.title")}</Button>
+      </div>
+      {history ? <Suspense fallback={<Spinner />}>
+        <WorkbenchCatalog key={identity} owner={owner} manager={manager} sessions={status.status === "loaded" ? sessions : []} machines={machines} />
+      </Suspense> : <>
       <div className="flex flex-wrap items-center gap-2">
         <input type="search" aria-label={t("workbench.find")} placeholder={t("workbench.find")}
           value={query} onChange={e => setQuery(e.target.value)}
@@ -134,6 +146,7 @@ export function WorkbenchContexts({manager}: {manager: string}) {
               </button>)}
           </li>)}
       </ul>
+      </>}
     </section>
   );
 }
