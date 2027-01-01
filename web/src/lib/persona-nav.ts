@@ -65,6 +65,11 @@ export function firstAndCurrent<T>(list: readonly T[], n: number, isCurrent: (x:
   return current ? [...first, current] : first;
 }
 
+/** Generic Web task entry. Keep the stored page key and all native list/detail routes intact. */
+export function taskLanding(manager?: string): Extract<Route, { name: "tasks" }> {
+  return { name: "tasks", workbench: true, ...(manager ? { manager } : {}) };
+}
+
 /** The page entries under Persona, in the sidebar's order (the app's "Assistant" first, then Overview, Inbox, Messages
  *  when enabled in Settings › Messages, and the rest of its drawer). The extensions' pages (nav_page) go right before
  *  "Settings". The enabled feature modules' pages (core/module-host.ts navItems) go right after the page each names (`after`). */
@@ -100,6 +105,7 @@ export function routeAfterSwitch(route: Route): Route | null {
       return list;
     }
     case "tasks":
+      if (route.workbench && route.manager) return taskLanding();
       return route.id ? { name: "tasks" } : null;
     case "agents":
       return route.id ? { name: "agents" } : null;

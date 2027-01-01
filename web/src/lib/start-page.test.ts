@@ -119,6 +119,7 @@ describe("startRoute", () => {
   it("knows the sidebar's pages and an extension's, and nothing else", async () => {
     const { startRoute } = await load();
     expect(startRoute("")).toBeNull();
+    expect(startRoute("tasks")).toEqual({ name: "tasks", workbench: true });
     expect(startRoute("home")).toEqual({ name: "home" });
     expect(startRoute("inbox")).toEqual({ name: "inbox" });
     expect(startRoute("workspace-board")).toEqual({ name: "workspace-board" });

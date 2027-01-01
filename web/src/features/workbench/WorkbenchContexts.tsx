@@ -1,5 +1,11 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { t } from "../../i18n";
+import { credentialOwner, subscribeCredentialOwner } from "../../lib/api";
+import { useRoster } from "../../lib/managers";
+import { refreshTodos, useStore } from "../../lib/store";
+import { supportsTaskAgentClaim } from "../tasks/api";
+import { resolveTargetTasksCapability } from "../tasks/target-capability";
+import { WorkbenchIntake } from "./WorkbenchIntake";
 import { useScopedAgentListStatus, useScopedAgentSessions, useScopedMachines, useScopedTodos } from "../../lib/current-assistant";
 import { ago, sessionTitle } from "../../lib/format";
 import { sameManager, useShownManager } from "../../lib/manager-choice";
@@ -29,11 +35,29 @@ export function WorkbenchContexts({manager}: {manager: string}) {
   const status = useScopedAgentListStatus();
   const machines = useScopedMachines();
   const todos = useScopedTodos();
+  const roster = useRoster();
+  const owner = useSyncExternalStore(subscribeCredentialOwner, credentialOwner, credentialOwner);
+  const todosReady = useStore(s => s.todosLoaded && !s.todosError);
+  const [supported, setSupported] = useState<string>();
+  const scope = sameManager(shown, manager) && resolveTargetTasksCapability({ roster, linkManager: manager }).canWrite
+    ? JSON.stringify([manager, owner]) : undefined;
+  // One probe per assistant, never one per session. Recheck when the dialog opens in case the manager changed.
+  useEffect(() => {
+    if (!scope) return;
+    const controller = new AbortController();
+    void supportsTaskAgentClaim(manager, owner, controller.signal).then(ok => {
+      if (controller.signal.aborted || owner !== credentialOwner()) return;
+      setSupported(ok ? scope : undefined);
+      if (ok) void refreshTodos({ coalesce: true });
+    }, () => { if (!controller.signal.aborted) setSupported(undefined); });
+    return () => controller.abort();
+  }, [manager, owner, scope]);
+  const canWrite = !!scope && scope === supported && todosReady && status.status === "loaded";
   const rows = useMemo(() => sessions.flatMap(session => {
     if (session.assistant || session.is_subagent || !sameManager(session.manager, manager)
       || !session.machine_id || !session.session_id || (device && session.machine_id !== device)) return [];
     const linked = relatedTasks(todos, session);
-    const computer = machines.find(m => m.id === session.machine_id);
+    const computer = machines.find(m => m.id === session.machine_id && sameManager(m.manager, manager));
     const title = sessionTitle(session);
     const searchable = [title, computer?.name, session.agent_name, session.agent, session.machine_id, session.session_id,
       ...linked.map(task => task.title)];
@@ -69,6 +93,10 @@ export function WorkbenchContexts({manager}: {manager: string}) {
                     session.updated_at ? ago(session.updated_at) : ""].filter(Boolean).join(" · ")}
                 </p>
               </div>
+              {canWrite && computer?.online === true && (
+                <WorkbenchIntake session={session} manager={manager} canWrite linked={linked}
+                  onSaved={() => void refreshTodos({ invalidate: true })} />
+              )}
               <Button size="sm" onClick={() => navigate({name:"session", mid: session.machine_id, sid:session.session_id})}>
                 {t("workbench.original")}
               </Button>

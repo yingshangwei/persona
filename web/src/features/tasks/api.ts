@@ -589,6 +589,22 @@ export async function clearTaskExternalRun(id: string, manager?: string): Promis
   });
 }
 
+/** The target manager must explicitly support the non-replacing route before a task is created for it. */
+export async function supportsTaskAgentClaim(manager: string, owner: string, signal: AbortSignal): Promise<boolean> {
+  if (!manager.trim()) return false;
+  const result = await api<{ manager?: string; bind_if_unlinked?: boolean }>("/tasks/agent-binding/capabilities", {
+    headers: managerHeaders(manager), signal, isAuthContextCurrent: authFence(owner), dedupe: false, allowHtmlResponse: true,
+  });
+  return result?.manager === manager && result.bind_if_unlinked === true;
+}
+
+/** Never fall back to bindTaskAgent. That operation moves a session that already has an owner. */
+export async function claimTaskAgent(id: string, mid: string, sid: string, manager: string, owner: string): Promise<TaskWriteOK> {
+  return api<TaskWriteOK>(`/tasks/${enc(id)}/agents/${enc(mid)}/${enc(sid)}/claim`, {
+    method: "PUT", headers: managerHeaders(manager), isAuthContextCurrent: authFence(owner),
+  });
+}
+
 export async function bindTaskAgent(id: string, mid: string, sid: string, manager?: string): Promise<TaskWriteOK> {
   return api<TaskWriteOK>(`/tasks/${enc(id)}/agents/${enc(mid)}/${enc(sid)}`, {
     method: "PUT",

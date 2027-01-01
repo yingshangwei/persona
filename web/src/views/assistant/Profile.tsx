@@ -2,6 +2,7 @@
 import { lazy, Suspense, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 import { api, credentialOwner, subscribeCredentialOwner } from "../../lib/api";
 import { conversationPage } from "../../lib/conversation-page";
+import { taskLanding } from "../../lib/persona-nav";
 import { stampedHeaders, useChosenManager, useShownManager } from "../../lib/manager-choice";
 import { managerOf, useRoster, type Manager } from "../../lib/managers";
 import { href, navigate, type Route } from "../../lib/router";
@@ -61,6 +62,7 @@ export function Profile({ onToggleSidebar }: { onToggleSidebar: () => void }) {
 function ProfilePage({ managerId, onToggleSidebar }: { managerId: string; onToggleSidebar: () => void }) {
   const persona = usePersona();
   const roster = useRoster();
+  const selected = useChosenManager();
   const manager = roster ? managerOf(roster, managerId) : null;
   const displayName = manager?.name || persona.name;
   const assistant = useStore((s) => s.assistant);
@@ -98,7 +100,7 @@ function ProfilePage({ managerId, onToggleSidebar }: { managerId: string; onTogg
               <StatusLink to={COMPUTERS} icon="machine" tone={connection && machine?.online ? "green" : undefined}>
                 {machineLabel}{connection && <> · {connection}</>}
               </StatusLink>
-              {working && <StatusLink to={{ name: "tasks" }} icon="loop" tone="accent">{stateName("working")}</StatusLink>}
+              {working && <StatusLink to={taskLanding(selected ?? undefined)} icon="loop" tone="accent">{stateName("working")}</StatusLink>}
               {next[0] && (
                 <StatusLink to={ROUTINES} icon="calendar">
                   {t("assistant-profile.next_up", { day: dayLabel(next[0].at, now), time: hm(next[0].at) })}

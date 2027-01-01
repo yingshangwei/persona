@@ -159,7 +159,7 @@ describe("assistant profile", () => {
       [link(upcoming, "查看全部"), "/routines"],
       [link(upcoming, "Routine 2"), "/routines"],
       [link(host, "Studio"), "/machines"],
-      [link(host, "进行中"), "/tasks"],
+      [link(host, "进行中"), "/workbench"],
       [link(host, "下一项"), "/routines"],
       [host.querySelector<HTMLButtonElement>('button[aria-label="打开设置"]')!, "/settings"],
     ];

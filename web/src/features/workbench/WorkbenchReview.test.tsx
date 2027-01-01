@@ -35,6 +35,7 @@ let root: Root;
 let host: HTMLDivElement;
 const posts: { path: string; data: Record<string, unknown>; manager: string | null }[] = [];
 let respond: () => Promise<Response>;
+let snapshot: () => Response;
 
 beforeEach(() => {
   host = document.createElement("div");
@@ -44,12 +45,14 @@ beforeEach(() => {
   openDetail.mockClear();
   onAnswered.mockClear();
   respond = async () => Response.json({ ok: true });
+  snapshot = () => Response.json({ error: "not found" }, { status: 404 });
   vi.stubGlobal("fetch", vi.fn(async (path: string, init?: RequestInit) => {
     if (init?.method === "POST") {
       posts.push({ path: new URL(path, location.origin).pathname, data: JSON.parse(String(init.body)),
         manager: new Headers(init.headers).get("X-Persona-Manager") });
       return respond();
     }
+    if (path.endsWith("/criterion-reviews")) return snapshot();
     return Response.json({ todos: [] });
   }));
 });
@@ -60,8 +63,8 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function show(overrides: Partial<TaskDetailRow> = {}, canWrite = true) {
-  act(() => root.render(<WorkbenchReview detail={{ ...detail, task: { ...task, ...overrides } }}
+async function show(overrides: Partial<TaskDetailRow> = {}, canWrite = true) {
+  await act(async () => root.render(<WorkbenchReview detail={{ ...detail, task: { ...task, ...overrides } }}
     canWrite={canWrite} openDetail={openDetail} onAnswered={onAnswered} />));
 }
 const button = (key: string) => Array.from(host.querySelectorAll("button")).find(b => b.textContent === t(key));
@@ -77,8 +80,8 @@ function fillFeedback() {
 }
 
 describe("WorkbenchReview", () => {
-  it("shows results and gaps while the supervisor reviews, without offering owner actions", () => {
-    show({ supervision: { ...task.supervision!, state: "pending_review" } });
+  it("shows results and gaps while the supervisor reviews, without offering owner actions", async () => {
+    await show({ supervision: { ...task.supervision!, state: "pending_review" } });
     expect(host.textContent).toContain(t("workbench-review.reviewing"));
     expect(host.textContent).toContain("Missing receipts");
     expect(host.textContent).toContain(t("criterion-review.acceptance_missing"));
@@ -90,7 +93,7 @@ describe("WorkbenchReview", () => {
   });
 
   it("requires an explicit confirmation and passes only the displayed owner round once", async () => {
-    show();
+    await show({supervision: {...task.supervision!, criteria: task.supervision!.criteria!.map(c => ({...c,state:"met"}))}});
     act(() => button("criterion-review.acceptance_pass_task")!.click());
     expect(posts).toEqual([]);
     await act(async () => { button("workbench-review.confirm")!.click(); button("workbench-review.confirm")!.click(); });
@@ -98,8 +101,64 @@ describe("WorkbenchReview", () => {
     expect(onAnswered).toHaveBeenCalledOnce();
   });
 
+  it("keeps per-item comments and passes distinct, and requires every current pass before closing", async () => {
+    const view = { manager: task.manager, id: task.id, asked_at: round, complete: false,
+      items: task.supervision!.criteria!.map((c, i) => ({...c, state: "met", revision: String(i),
+        can_pass: true, passed: false, history: [] as object[] })) };
+    snapshot = () => Response.json(view);
+    respond = async () => {
+      const action = posts.at(-1)!.data;
+      if (action.action === "finish") return Response.json({ ok: true });
+      const item = view.items[Number(action.revision)];
+      if (action.action === "pass") item.passed = true;
+      item.history.push({ ...action, at: round });
+      view.complete = view.items.every(c => c.passed);
+      return Response.json(view);
+    };
+    await show();
+    expect(button("criterion-review.acceptance_pass_task")?.disabled).toBe(true);
+    act(() => button("workbench-review.comment")!.click());
+    const field = host.querySelector("textarea")!;
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(field, "Include a map");
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => button("workbench-review.save")!.click());
+    expect(posts[0].data.action).toBe("comment");
+    expect(view.items[0].passed).toBe(false);
+    act(() => root.render(null));
+    await show();
+    expect(host.textContent).toContain("Include a map");
+    await act(async () => button("workbench-review.pass_one")!.click());
+    expect(button("criterion-review.acceptance_pass_task")?.disabled).toBe(true);
+    await act(async () => button("workbench-review.pass_one")!.click());
+    expect(onAnswered).not.toHaveBeenCalled();
+    act(() => button("criterion-review.acceptance_pass_task")!.click());
+    await act(async () => button("workbench-review.confirm")!.click());
+    expect(posts.map(p => p.data.action)).toEqual(["comment", "pass", "pass", "finish"]);
+    expect(posts.every(p => p.manager === "team" && p.data.asked_at === round && p.path.endsWith("/criterion-reviews"))).toBe(true);
+    expect(onAnswered).toHaveBeenCalledOnce();
+  });
+
+  it("treats an older server's HTML fallback as no individual review support", async () => {
+    snapshot = () => new Response("<html>old app</html>", { headers: { "Content-Type": "text/html; charset=UTF-8" } });
+    await show();
+    expect(host.textContent).toContain(t("workbench-review.legacy"));
+    expect(button("assistant-taskpanel.follow_up")).toBeTruthy();
+    expect(button("workbench-review.pass_one")).toBeUndefined();
+    expect(posts).toEqual([]);
+  });
+
+  it("offers quoted follow-ups on older managers and blocks unmet criteria", async () => {
+    await show();
+    expect(host.textContent).toContain(t("workbench-review.legacy"));
+    expect([...host.querySelectorAll("button")].filter(b => b.textContent === t("assistant-taskpanel.follow_up"))).toHaveLength(3);
+    expect(button("criterion-review.acceptance_pass_task")?.disabled).toBe(true);
+    expect(button("workbench-review.pass_one")).toBeUndefined();
+  });
+
   it("returns selected gaps to the original conversation, never passing other criteria", async () => {
-    show();
+    await show();
     expect(button("assistant-taskpanel.follow_up")).toBeTruthy();
     fillFeedback();
     await act(async () => button("workbench-review.send")!.click());
@@ -110,7 +169,7 @@ describe("WorkbenchReview", () => {
   });
 
   it("retains feedback on failure and never retries a stale or unconfirmed review", async () => {
-    show();
+    await show();
     fillFeedback();
     respond = async () => Response.json({ error: "failed", delivered: "none" }, { status: 503 });
     await act(async () => button("workbench-review.send")!.click());
@@ -125,23 +184,23 @@ describe("WorkbenchReview", () => {
   });
 
   it("blocks an obsolete pass and resets when the next round arrives", async () => {
-    show();
+    await show({supervision: {...task.supervision!, criteria: task.supervision!.criteria!.map(c => ({...c,state:"met"}))}});
     respond = async () => Response.json({ error: "delivery changed", code: "todo_accept_delivery_changed" }, { status: 422 });
     act(() => button("criterion-review.acceptance_pass_task")!.click());
     await act(async () => button("workbench-review.confirm")!.click());
     expect(host.querySelector('[role="alert"]')?.textContent).toBe(t("workbench-review.stale"));
     expect(button("workbench-review.confirm")).toBeUndefined();
-    show({ ask: { ...ask, asked_at: "2026-11-12T15:16:17.123456790Z" } });
+    await show({ ask: { ...ask, asked_at: "2026-11-12T15:16:17.123456790Z" } });
     expect(button("criterion-review.acceptance_pass_task")).toBeTruthy();
     expect(onAnswered).not.toHaveBeenCalled();
   });
 
-  it("falls back to detail for missing rounds, stale work, read-only roles and decisions", () => {
-    show({}, false);
+  it("falls back to detail for missing rounds, stale work, read-only roles and decisions", async () => {
+    await show({}, false);
     expect(button("criterion-review.acceptance_pass_task")).toBeUndefined();
     for (const patch of [{ ask: null }, { ask: { ...ask, asked_at: "" } }, { ask: { ...ask, outcome: "decide" } },
       { done_at: round }, { supervision: null }]) {
-      show(patch);
+      await show(patch);
       expect(button("criterion-review.acceptance_pass_task")).toBeUndefined();
       expect(button("workbench-answer.open")).toBeTruthy();
     }

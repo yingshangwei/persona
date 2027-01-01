@@ -7,7 +7,7 @@ import { useLoadedExtensionSlot } from "../../../lib/extension-slots";
 import { colorOf, type UIColor } from "../../../lib/extension-ui-colors";
 import { useChosenManager } from "../../../lib/manager-choice";
 import { useMessagesHome } from "../../../lib/messages-home";
-import { extensionNavKey, NAV_PAGES } from "../../../lib/persona-nav";
+import { extensionNavKey, NAV_PAGES, taskLanding } from "../../../lib/persona-nav";
 import { parse } from "../../../lib/router";
 import {
   isProtectedNavPage,
@@ -119,7 +119,7 @@ export function useAllSidebarPages(): NavPage[] {
       },
       "workspace-board": boardEnabled === true && { k: "workspace-board", to: { name: "workspace-board" }, icon: "layers", label: t("sidebar.nav_board"), short: t("sidebar.nav_board_short") },
       todos: todosSupported !== false && !split && { k: "todos", to: { name: "todos" }, icon: "todo", label: t("sidebar.nav_todos") },
-      tasks: split && { k: "tasks", to: { name: "tasks" }, icon: "target", label: t("sidebar.nav_tasks"), top: true },
+      tasks: split && { k: "tasks", to: taskLanding(slotManager), icon: "target", label: t("sidebar.nav_workbench"), top: true },
       routines: { k: "routines", to: { name: "routines" }, icon: "clock", label: t("sidebar.nav_routines"), short: t("sidebar.nav_routines_short") },
       kb: { k: "kb", to: { name: "kb" }, icon: "book", label: t("sidebar.nav_kb"), short: t("sidebar.nav_kb_short") },
       machines: { k: "machines", to: { name: "machines" }, icon: "machine", label: t("sidebar.nav_machines"), short: t("sidebar.nav_machines_short") },
@@ -189,6 +189,7 @@ export function useAllSidebarPages(): NavPage[] {
     loadedStars,
     messagesHome,
     moduleStates,
+    slotManager,
     split,
     starredSetting,
     starredSupported,

@@ -11,6 +11,10 @@ describe("/tasks lazy route and navigation contract (#19908)", () => {
   });
 
   it("parses and formats /tasks and /tasks/:id with optional manager query", () => {
+    const workbench = parse("/workbench", "?manager=team-b");
+    expect(href(workbench)).toBe("/workbench?manager=team-b");
+    expect(sidebarActiveKey(workbench)).toBe("tasks");
+    expect(routeAfterSwitch(workbench)).toEqual({ name: "tasks", workbench: true });
     expect(parse("/tasks")).toEqual({ name: "tasks" });
     expect(parse("/tasks/todo_51", "?manager=team-a")).toEqual({ name: "tasks", id: "todo_51", manager: "team-a" });
     expect(parse("/tasks", "?id=todo_99&manager=team-b")).toEqual({ name: "tasks", id: "todo_99", manager: "team-b" });

@@ -35,6 +35,7 @@ function originRoute(path: string): Route {
 
 /** The source's title, or the page's sidebar name for a list. A missing to-do title can be read by ID. */
 export function fromTitle(s: Pick<State, "assistant"> & Partial<Pick<State, "todos" | "sessions">>, r: Route): string | undefined {
+  if (r.name === "tasks" && r.workbench) return t("sidebar.nav_workbench");
   if (r.name === "persona") {
     const main = s.assistant?.main ?? "";
     const sid = r.sid || main;

@@ -19,5 +19,15 @@
   "topic_prompt": "在独立对话中提问…",
   "follow_up": "继续当前话题…",
   "send_topic": "发送到独立对话",
-  "topic": "独立对话"
+  "topic": "独立对话",
+  "leader_follow_up": "继续追问{name}…",
+  "send_leader": "发送给{name}",
+  "leader_changed": "无法确认当前方向，消息未发送。",
+  "choose": "请确认发送给谁",
+  "send_main": "发送到主对话",
+  "edit": "继续编辑",
+  "track_main": "主对话 · 发送时关联或新建任务",
+  "tracked": "已记录到「{name}」",
+  "ambiguous_task": "无法唯一确定任务，请写明未完成任务的完整编号。还没有发送消息。",
+  "capture_error": "未确认任务是否创建，消息尚未发送。请保留原文重试。"
 }

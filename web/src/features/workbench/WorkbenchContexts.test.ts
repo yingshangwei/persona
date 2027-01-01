@@ -4,6 +4,9 @@ import type { Session } from "../../lib/types";
 import { contextMatches, relatedTasks } from "./WorkbenchContexts";
 vi.mock("../../lib/manager-choice", () => ({ sameManager: (a: string,b: string) => a === b }));
 vi.mock("../../lib/current-assistant", () => ({}));
+vi.mock("../../lib/store", () => ({}));
+vi.mock("../../lib/managers", () => ({}));
+vi.mock("./WorkbenchIntake", () => ({}));
 const session = {machine_id: "desktop", session_id: "first", manager: "team", title: "Planning"} as Session;
 const row = {id: "plan", title: "Trip", manager: "team", agents: [{machine_id:"desktop",session_id:"first",linked_at:"2026-01-01"}]} as Todo;
 describe("session context",()=>{

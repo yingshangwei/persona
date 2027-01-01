@@ -1,7 +1,7 @@
 {
   "label": "Message Persona in the main chat",
   "placeholder": "Ask Persona, give it a task or follow up…",
-  "send": "Send to the main chat",
+  "send": "Send instruction",
   "open": "Main chat",
   "opening": "Opening chat…",
   "sending": "Sending…",
@@ -19,5 +19,15 @@
   "topic_prompt": "Start a separate conversation…",
   "follow_up": "Follow up on this topic…",
   "send_topic": "Send to separate chat",
-  "topic": "Separate chat"
+  "topic": "Separate chat",
+  "leader_follow_up": "Follow up with {name}…",
+  "send_leader": "Send to {name}",
+  "leader_changed": "Could not verify this direction. Nothing was sent.",
+  "choose": "Choose where to send this message",
+  "send_main": "Send to main chat",
+  "edit": "Keep editing",
+  "track_main": "Main chat · Link or create a task on send",
+  "tracked": "Tracked under “{name}”",
+  "ambiguous_task": "No unique open task. Include its full ID. Nothing sent.",
+  "capture_error": "Task creation unconfirmed. No message sent. Retry without editing."
 }

@@ -7,17 +7,21 @@ import { useRoster } from "../../lib/managers";
 import { navigate } from "../../lib/router";
 import { ONE_PANE, useMedia } from "../../lib/viewport";
 import { Button, cx, Dialog, IconButton, Spinner } from "../../ui/atoms";
+import { ago } from "../../lib/format";
 import { Icon } from "../../ui/icons";
 import {
   listTasks, readTaskDetail, resolveTargetTasksCapability, taskStatusLabel, taskWaitWords,
   type TaskDetailsResponse, type TaskSummary,
 } from "../tasks";
+import { captureFor } from "./capture";
 import { WorkbenchComposer } from "./WorkbenchComposer";
 import { WorkbenchAnswer } from "./WorkbenchAnswer";
 import { WorkbenchReview } from "./WorkbenchReview";
 import { WorkbenchContexts } from "./WorkbenchContexts";
 import { WorkbenchMonitors } from "./WorkbenchMonitors";
 import { appendRows, keyFor, nextKey, type ListView, type View } from "./workbench-model";
+
+import "./workbench.css";
 
 const Detail = lazy(() => import("../../views/tasks/TaskDetailView").then(m => ({ default: m.TaskDetailView })));
 
@@ -35,32 +39,49 @@ export function Workbench({ manager, onToggleSidebar }: Props) {
   const shown = useShownManager();
   const owner = useSyncExternalStore(subscribeCredentialOwner, credentialOwner, credentialOwner);
   const target = manager || shown;
+  const roster = useRoster();
+  const writable = !!target && resolveTargetTasksCapability({roster, linkManager:target}).canWrite;
   return (
     <div className="flex h-full min-h-0 flex-1 flex-col bg-page text-ink" data-testid="workbench">
-      <header className="flex shrink-0 items-center gap-2 border-b border-line bg-surface px-3 py-2">
-        {onToggleSidebar && <IconButton icon="sidebar" label={t("app.sidebar")} onClick={onToggleSidebar} />}
-        <h1 className="hidden shrink-0 text-card-title font-semibold md:block">{t("workbench.title")}</h1>
-        <div className="mx-auto min-w-0 flex-1"><WorkbenchComposer manager={target} /></div>
-        <IconButton icon="x" label={t("workbench.back")} onClick={() => navigate({ name: "tasks", manager: target })} />
+      <header className="wb-head flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-[var(--wb-stroke)] bg-surface px-3 py-2 md:flex-nowrap md:px-5 md:py-3">
+        <div className="flex shrink-0 items-center gap-2">
+          {onToggleSidebar && <IconButton icon="sidebar" label={t("app.sidebar")} onClick={onToggleSidebar} />}
+          <h1 className="flex items-center gap-2 text-base font-semibold">
+            <span className="wb-highlight"><Icon name="inbox" size={21} /></span>{t("workbench.title")}
+          </h1>
+        </div>
+        <div className="order-last mx-auto min-w-0 basis-full md:order-none md:max-w-4xl md:flex-1">
+          <WorkbenchComposer manager={target} capture={writable ? captureFor(owner) : undefined} />
+        </div>
+        <button type="button" className="wb-secondary ml-auto flex min-h-9 shrink-0 items-center gap-1.5 rounded-control px-2 text-meta hover:bg-hover md:ml-0"
+          onClick={() => navigate({ name: "tasks", manager: target })}>
+          <Icon name="list" size={16} />{t("workbench.original")}
+        </button>
       </header>
       {target ? <Workspace key={JSON.stringify([owner, target])} owner={owner} manager={target} /> : <Spinner />}
     </div>
   );
 }
 
+const views = {needs_you:"inbox", active:"checklist", monitors:"clock", contexts:"chat", closed:"archive"} as const;
+
 function Workspace(ctx: Context) {
   const [view, setView] = useState<View>("needs_you");
+  const tabs = (
+    <nav className="wb-side-tabs flex shrink-0 items-center gap-1 overflow-x-auto border-b border-[var(--wb-stroke)] bg-surface px-3 md:gap-3 md:px-5"
+      aria-label={t("workbench.title")}>
+      {(Object.keys(views) as View[]).map(value =>
+        <button type="button" key={value} aria-pressed={value === view} onClick={() => setView(value)}
+          className={cx("flex min-h-11 shrink-0 items-center gap-1.5 whitespace-nowrap border-b-2 px-2 text-meta",
+            view === value ? "wb-highlight border-current font-semibold" : "wb-secondary border-transparent hover:bg-hover")}>
+          <Icon name={views[value]} size={15} />{t(`workbench.${value}`)}
+        </button>
+      )}
+    </nav>
+  );
   return (
     <>
-      <nav className="flex shrink-0 gap-1 overflow-x-auto border-b border-line bg-surface px-2 py-2" aria-label={t("workbench.title")}>
-        {(["needs_you", "active", "contexts", "monitors", "closed"] as const).map(value =>
-          <button type="button" key={value} aria-pressed={value === view} onClick={() => setView(value)}
-            className={cx("touch-hit whitespace-nowrap rounded-control px-2 py-2 text-meta sm:px-3 font-medium",
-              view === value ? "bg-accent-tint text-accent-ink" : "text-ink-2 hover:bg-hover")}>
-            {t(`workbench.${value}`)}
-          </button>
-        )}
-      </nav>
+      {tabs}
       {view === "contexts" ? <WorkbenchContexts manager={ctx.manager} /> : view === "monitors" ? <WorkbenchMonitors manager={ctx.manager} /> :
         <WorkList key={view} {...ctx} view={view} />}
     </>
@@ -136,33 +157,51 @@ function WorkList({ owner, manager, view }: Context & { view: ListView }) {
   return (
     <div className="flex min-h-0 flex-1">
       {!detailVisible && (
-        <div className="flex min-h-0 min-w-0 flex-col border-r border-line bg-surface" style={{ width: narrow ? "100%" : "32%" }}>
+        <div className="wb-rail wb-queue flex min-h-0 min-w-0 shrink-0 flex-col border-r bg-surface">
           <div className="flex shrink-0 items-center justify-between gap-2 px-4 py-3">
-            <h2 className="text-meta font-semibold">{list ? t("workbench.count", { count: list.count }) : t(`workbench.${view}`)}</h2>
+            <h2 className="text-base font-semibold">{list ? t(view === "needs_you" ? "workbench.remaining" : "workbench.count", { count: list.count }) : t(`workbench.${view}`)}</h2>
             <IconButton icon="retry" disabled={busy} label={t("tasks-core.refresh")} onClick={() => void load()} />
           </div>
-          <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
+          <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-3">
             {error && <p role="alert" className="break-words p-2 text-label text-red">{error}</p>}
             {busy && !list && <Spinner />}
             {list && !rows.length && !error && <p className="p-3 text-meta text-ink-2">{t("workbench.empty")}</p>}
             {rows.map(row =>
               <button type="button" key={keyFor(row)} onClick={() => pick(row)}
-                className={cx("mb-1 block w-full rounded-card p-3 text-start", row === selected && !narrow ? "bg-accent-tint" : "hover:bg-hover")}
+                className="mb-1 flex w-full items-start gap-3 rounded-card px-3 py-4 text-start hover:bg-hover"
                 aria-current={row === selected && !narrow ? "true" : undefined}>
-                <span className="line-clamp-2 text-meta font-medium [overflow-wrap:anywhere]">{row.title}</span>
-                <span className="mt-1 block truncate text-label text-ink-2">{taskStatusLabel(row)}</span>
+                <span className="wb-icon wb-secondary grid size-8 shrink-0 place-items-center rounded-control bg-inset">
+                  <Icon name={row.phase === "pending_review" ? "checklist" : row.phase === "needs_you" ? "chat" : "file"} size={16} />
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="line-clamp-2 text-sm font-semibold [overflow-wrap:anywhere]">{row.title}</span>
+                  <span className="wb-secondary mt-1 block truncate text-label">{row.phase === "needs_you"
+                    ? t("workbench.decision") : taskStatusLabel(row)}{row.updated_at && " · " + ago(row.updated_at)}</span>
+                </span>
+                {selected === row && !narrow && <span className="wb-highlight mt-2"><Icon name="chevronRight" size={15} /></span>}
               </button>)}
             {list?.next && <Button disabled={busy} onClick={() => void load(list)}>{t("workbench.more")}</Button>}
           </div>
         </div>
       )}
+      {!narrow && list && !rows.length && !error && <div className="m-auto space-y-2 text-center">
+        <span className="wb-highlight inline-flex rounded-full bg-[var(--wb-soft)] p-3"><Icon name="check" size={24}/></span>
+        <p className="text-base font-semibold">{t(view === "needs_you" ? "workbench.caught_up" : "workbench.empty")}</p>
+        <p className="text-meta text-ink-2">{t("workbench.new_hint")}</p>
+      </div>}
       {selected && (!narrow || opened) && (
-        <div className="min-w-0 flex-1 overflow-y-auto">
-          <div className="mx-auto max-w-3xl p-4 sm:p-6">
+        <div key={keyFor(selected)} className="min-w-0 flex-1 overflow-y-auto">
+          <div className="mx-auto max-w-4xl px-3 pb-6 pt-2 md:px-6 md:pt-4 lg:px-10">
             {narrow && <Button icon="arrowLeft" onClick={() => setOpened(false)}>{t("workbench.list")}</Button>}
             {narrow && error && <p role="alert" className="text-label text-red">{error}</p>}
             <WorkItem key={keyFor(selected)} row={selected} owner={owner} onAnswered={advance} onRefresh={load}
               onSkip={next ? () => setFocus(next) : undefined} />
+            {next && <button type="button" onClick={() => setFocus(next)}
+              className="wb-secondary mt-4 flex min-h-10 max-w-full items-center gap-2 rounded-control px-2 text-meta hover:bg-hover">
+              <span className="shrink-0">{t("workbench.next")}</span>
+              <span className="truncate font-medium">{rows.find(item => keyFor(item) === next)?.title}</span>
+              <Icon name="chevronRight" size={14} />
+            </button>}
           </div>
         </div>
       )}
@@ -205,23 +244,32 @@ function WorkItem({ row, owner, onAnswered, onSkip, onRefresh }: {
   const wait = taskWaitWords((task ?? row).wait);
   return (
     <section aria-label={row.title} className="min-w-0 [overflow-wrap:anywhere]">
-      <div className="my-3 flex items-center justify-between gap-2 text-label text-ink-2">
-        <span className="flex min-w-0 items-center gap-2"><Icon name="inbox" size={16} />{taskStatusLabel(task ?? row)}</span>
-        <Button size="sm" onClick={open}>{t("workbench.details")}</Button>
+      <div className="wb-secondary mb-3 flex min-h-10 items-center justify-between gap-2 text-meta">
+        <h2 className="flex min-w-0 items-center gap-2 font-medium">
+          <span className="wb-highlight shrink-0"><Icon name="file" size={16} /></span>
+          <span className="line-clamp-2">{task?.title || row.title}</span>
+        </h2>
+        <button type="button" className="flex min-h-9 shrink-0 items-center gap-1 rounded-control px-2 hover:bg-hover" onClick={open}>
+          <Icon name="history" size={15} />{t("workbench.details")}
+        </button>
       </div>
-      <div className="rounded-card border border-line bg-surface p-4 shadow-sm sm:p-6">
-        <h2 className="mb-3 text-card-title font-semibold">{task?.title || row.title}</h2>
+      <div className="wb-sheet p-4 sm:p-6">
+        <div className="wb-highlight mb-3 flex items-center gap-2 text-meta font-semibold">
+          <Icon name={review ? "checklist" : "inbox"} size={16} />
+          {task?.ask?.outcome === "decide" ? t("workbench.decision") : taskStatusLabel(task ?? row)}
+        </div>
         {error ? <div role="alert"><p className="mb-3 text-meta text-red">{error}</p>
           <Button onClick={() => setAttempt(x => x + 1)}>{t("tasks-core.refresh")}</Button></div> :
           !task ? <Spinner /> : <>
             {wait && <p className="mb-3 whitespace-pre-wrap text-meta text-ink-2">{wait}</p>}
-            {summary && <details className="mb-4 rounded-control bg-inset p-3 text-meta">
-              <summary className="cursor-pointer">{t("workbench.context")}</summary>
-              <p className="mt-2 whitespace-pre-wrap text-ink-2">{summary}</p>
-            </details>}
+            {review && task.supervision?.state === "user_check" && <h3 className="wb-heading mb-3">{t("workbench.verify")}</h3>}
             {review && detail
               ? <WorkbenchReview detail={detail} canWrite={capability.canWrite} openDetail={open} onAnswered={onAnswered} />
               : <WorkbenchAnswer task={task} canWrite={capability.canWrite} openDetail={open} onAnswered={onAnswered} />}
+            {summary && <details className="mt-4 rounded-control bg-inset p-3 text-meta">
+              <summary className="cursor-pointer">{t("workbench.context")}</summary>
+              <p className="mt-2 whitespace-pre-wrap text-ink-2">{summary}</p>
+            </details>}
           </>}
         {onSkip && <div className="mt-4 flex justify-end border-t border-line pt-3">
           <Button size="sm" onClick={onSkip}>{t("workbench.later")}</Button></div>}

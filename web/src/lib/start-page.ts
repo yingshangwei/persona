@@ -12,7 +12,7 @@ import { stripBase } from "./base";
 import { hasSlots, useExtensionPlacesLoaded } from "./extension-slots";
 import { feedCacheScope } from "./feed-cache";
 import { useChosenManager } from "./manager-choice";
-import { NAV_PAGES } from "./persona-nav";
+import { NAV_PAGES, taskLanding } from "./persona-nav";
 import { adoptOverview, getOverviewPrefs, isSection, keepSections, noteOverviewKept, noteSectionsLocal, onOverviewSaved, overviewChosen, overviewElsewhere, overviewKept, readOverview, sectionsLocal, type CardEntry, type SectionEntry } from "./overview-cards";
 import { adoptSidebarOmitted, adoptSidebarPrefs, chosen, getSidebarOmitted, getSidebarPrefs, onSidebarPrefsSaved, pageKey, readPrefs, type SidebarEdit } from "./sidebar-pages";
 import { getHiddenNavPages, hasSidebarVisibility, isProtectedNavPage, setNavPageHidden } from "./sidebar-display";
@@ -67,6 +67,7 @@ export function startRoute(key: string): Route | null {
     const at = key.indexOf("/");
     return at > 2 && at < key.length - 1 ? { name: "extension", extension: key.slice(2, at), ui: key.slice(at + 1) } : null;
   }
+  if (key === "tasks") return taskLanding();
   if (key !== "settings" && (NAV_PAGES as readonly string[]).includes(key)) return { name: key } as Route;
   // a feature module's page while the module is there (core/module-host.ts)
   const page = enabledNavItems().find((m) => m.key === key);

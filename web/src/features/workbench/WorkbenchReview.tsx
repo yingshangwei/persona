@@ -10,6 +10,7 @@ import { evidenceURL } from "../../views/assistant/AcceptanceEvidence";
 import { ReviewChecklist } from "../../views/assistant/ReviewChecklist";
 import { VerificationFollowUp } from "../../views/assistant/VerificationFollowUp";
 import { textareaClass } from "../../views/assistant/parts";
+import { WorkbenchReviewItems, useOwnerReview } from "./WorkbenchReviewItems";
 import { acceptTask } from "../tasks/api";
 import type { TaskAcceptReply, TaskDetailsResponse } from "../tasks/types";
 
@@ -51,7 +52,7 @@ export function WorkbenchReview({ detail, canWrite, openDetail, onAnswered }: Pr
           {url ? <a href={url} target="_blank" rel="noopener noreferrer" className="text-accent-ink underline">{text || url}</a> : text}
         </p>;
       })}
-      {todo.supervision && (checks.length > 0 || !extra.length || todo.supervision.acceptance_recheck) &&
+      {!reviewable && todo.supervision && (checks.length > 0 || !extra.length || todo.supervision.acceptance_recheck) &&
         <ReviewChecklist todo={todo} hideWaitInfo compact wrapHeader />}
       {extra.length > 0 && <ul className="divide-y divide-line">
         {extra.map((entry, index) => <li className="py-2" key={index}>
@@ -75,6 +76,10 @@ export function WorkbenchReview({ detail, canWrite, openDetail, onAnswered }: Pr
 function OwnerReview({ owner, todo, round, criteria, onAnswered }: {
   owner: string; todo: Todo; round: string; criteria: string[]; onAnswered: () => void;
 }) {
+  const review = useOwnerReview(todo, owner, round);
+  const detailed = typeof review.view === "object" && review.view.items.length > 0;
+  const canFinish = detailed ? typeof review.view === "object" && review.view.complete === true
+    : !!review.view && review.view !== "error" && checklist(todo.supervision).every(c => c.mark === "met");
   const [mode, setMode] = useState<"pass" | "return">();
   const [reason, setReason] = useState("");
   const [selected, setSelected] = useState<string[]>([]);
@@ -88,7 +93,7 @@ function OwnerReview({ owner, todo, round, criteria, onAnswered }: {
   }, []);
 
   async function submit() {
-    if (!mode || admitted.current || locked || !active.current || credentialOwner() !== owner) return;
+    if (!mode || review.posting || (mode === "pass" && !canFinish) || admitted.current || locked || !active.current || credentialOwner() !== owner) return;
     if (mode === "return" && (!todo.origin || !reason.trim())) return;
     admitted.current = true;
     setState("sending");
@@ -97,7 +102,7 @@ function OwnerReview({ owner, todo, round, criteria, onAnswered }: {
     let delivered: string | undefined;
     try {
       if (mode === "pass") {
-        reply = await acceptTask(todo.id, { asked_at: round }, todo.manager);
+        reply = detailed ? await review.finish() : await acceptTask(todo.id, { asked_at: round }, todo.manager);
         if (!current()) return;
         if (!reply?.ok) { setState("unknown"); return; }
         delivered = reply.delivered;
@@ -128,11 +133,14 @@ function OwnerReview({ owner, todo, round, criteria, onAnswered }: {
   }
 
   if (state === "done") return null;
-  if (!mode) return <div className="flex flex-wrap items-center gap-2">
-    <Button tone="primary" onClick={() => setMode("pass")}>{t("criterion-review.acceptance_pass_task")}</Button>
-    {todo.origin && <Button onClick={() => setMode("return")}>{t("criterion-review.acceptance_return_short")}</Button>}
+  if (!mode) return <>
+    {!detailed && !!review.view && todo.supervision && <ReviewChecklist todo={todo} hideWaitInfo compact wrapHeader />}
+    <WorkbenchReviewItems todo={todo} review={review} criteria={criteria} />
+    <div className="flex flex-wrap items-center gap-2">
+    <Button tone="primary" disabled={!canFinish || review.posting} onClick={() => setMode("pass")}>{t("criterion-review.acceptance_pass_task")}</Button>
+    {todo.origin && <Button disabled={review.posting} onClick={() => setMode("return")}>{t("criterion-review.acceptance_return_short")}</Button>}
     <VerificationFollowUp todo={todo} />
-  </div>;
+  </div></>;
   return <div className="space-y-2">
     {mode === "pass" ? <p>{t("workbench-review.confirm_hint")}</p> : <>
       {criteria.length > 0 && <fieldset disabled={locked} className="min-w-0">

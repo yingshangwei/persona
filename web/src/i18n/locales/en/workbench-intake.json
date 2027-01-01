@@ -1,0 +1,19 @@
+{
+  "open": "Link to task",
+  "hint": "Track this session under a task. No message will be sent, and no work will be started or reassigned.",
+  "choose": "Choose an existing task",
+  "new": "New task",
+  "title": "Task name",
+  "confirm": "Confirm link",
+  "create": "Create and link",
+  "check": "Check link",
+  "done": "Linked. No new work was assigned.",
+  "changed": "The session or task changed. Refresh to check its status.",
+  "failed": "Couldn't verify the session and task. Please retry.",
+  "partial": "Created “{title}”. A retry will use this task.",
+  "creating": "Creation is unconfirmed. Retry the original request here to avoid duplicates.",
+  "unconfirmed": "The link is unconfirmed. Check its status without submitting again.",
+  "blocked": "Couldn't link the session. Check the task and your permissions.",
+  "unsupported": "Safe linking is unavailable. View the original session or try again after updating the server.",
+  "taken": "This session already has a task link on record. No link was changed. Refresh to check."
+}

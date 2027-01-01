@@ -18,9 +18,20 @@
   "find": "查会话或关联任务",
   "computer": "全部机器",
   "offline": "离线",
-  "original": "原会话",
+  "original": "原任务列表",
   "related": "关联任务 · {title}",
   "partial": "只显示已加载的会话。",
   "read_failed": "会话刷新失败，记录可能不完整。",
-  "inventory": "可见会话 {count} 个。打开会话不会自动派活。"
+  "inventory": "可见会话 {count} 个。打开会话不会自动派活。",
+  "remaining": "还有 {count} 件待处理",
+  "next": "下一件",
+  "decision": "待你答复",
+  "verification": "待你验收",
+  "verify": "这份交付可以通过验收吗？",
+  "more_info": "补充说明",
+  "caught_up": "已处理完当前待办",
+  "new_hint": "处理任务时可随时在上方交办新任务。",
+  "short_title": "工作台",
+  "next_task": "下一个待处理任务",
+  "full_question": "查看问题全文"
 }

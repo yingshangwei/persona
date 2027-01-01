@@ -199,7 +199,7 @@ describe("the Terminal page's address (/shell)", () => {
   });
 });
 
-it("keeps the workbench opt-in and scoped to its manager", () => {
+it("keeps the workbench distinct from native task links and scoped to its manager", () => {
   expect(parse("/workbench")).toEqual({ name: "tasks", workbench: true });
   expect(routePath(parse("/workbench", "?manager=one"))).toBe("/workbench?manager=one");
   expect(routePath(parse("/tasks"))).toBe("/tasks");

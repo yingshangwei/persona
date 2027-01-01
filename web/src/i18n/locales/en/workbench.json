@@ -18,9 +18,20 @@
   "find": "Find a session or linked task",
   "computer": "All computers",
   "offline": "Offline",
-  "original": "Open session",
+  "original": "Original tasks",
   "related": "Task · {title}",
   "partial": "Only the sessions loaded so far are shown.",
   "read_failed": "Sessions could not be refreshed.",
-  "inventory": "Visible sessions · {count}. Viewing never starts new work."
+  "inventory": "Visible sessions · {count}. Viewing never starts new work.",
+  "remaining": "Needs you · {count}",
+  "next": "Up next",
+  "decision": "Your decision",
+  "verification": "Your review",
+  "verify": "Does this delivery meet your requirements?",
+  "more_info": "More context",
+  "caught_up": "All caught up",
+  "new_hint": "Use the bar above to give a new instruction.",
+  "short_title": "Workbench",
+  "next_task": "Next task",
+  "full_question": "Full question"
 }

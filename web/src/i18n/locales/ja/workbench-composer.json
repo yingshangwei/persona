@@ -1,7 +1,7 @@
 {
   "label": "メインチャットで Persona に指示",
   "placeholder": "Persona に質問、依頼、または追加の指示を入力…",
-  "send": "メインチャットに送信",
+  "send": "指示を送信",
   "open": "メインチャット",
   "opening": "チャットを開いています…",
   "sending": "送信中…",
@@ -19,5 +19,15 @@
   "topic_prompt": "別のチャットで質問…",
   "follow_up": "この話題について追加で質問…",
   "send_topic": "別のチャットに送信",
-  "topic": "個別チャット"
+  "topic": "個別チャット",
+  "leader_follow_up": "{name} に追加で質問…",
+  "send_leader": "{name} に送信",
+  "leader_changed": "担当を確認できません。未送信です。",
+  "choose": "送信先を選択してください",
+  "send_main": "メインチャットに送信",
+  "edit": "編集を続ける",
+  "track_main": "メイン · 送信時にタスクを選択または作成",
+  "tracked": "「{name}」に記録しました",
+  "ambiguous_task": "タスクを特定できません。未完了のタスクの完全な ID を入力してください。未送信です。",
+  "capture_error": "タスクを作成できたか確認できません。メッセージは未送信です。編集せずに再試行してください。"
 }

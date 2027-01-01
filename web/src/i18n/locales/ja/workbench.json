@@ -18,9 +18,20 @@
   "find": "セッション・関連タスクを検索",
   "computer": "すべてのコンピュータ",
   "offline": "オフライン",
-  "original": "開く",
+  "original": "元のタスク一覧",
   "related": "関連タスク · {title}",
   "partial": "読み込み済みのセッションのみ表示しています。",
   "read_failed": "更新に失敗しました。情報が不足している可能性があります。",
-  "inventory": "表示中のセッションは{count}件です。開いても自動で作業は始まりません。"
+  "inventory": "表示中のセッションは{count}件です。開いても自動で作業は始まりません。",
+  "remaining": "残り {count} 件",
+  "next": "次の項目",
+  "decision": "回答待ち",
+  "verification": "確認待ち",
+  "verify": "この成果を承認しますか？",
+  "more_info": "補足説明",
+  "caught_up": "確認待ちの項目はありません",
+  "new_hint": "上の入力欄から新しい依頼ができます。",
+  "short_title": "ワークベンチ",
+  "next_task": "次のタスク",
+  "full_question": "質問の全文"
 }

@@ -96,7 +96,7 @@ afterEach(() => {
 });
 
 describe.runIf(withPersonalTodos)("To-dos split into Personal To-dos and Tasks", () => {
-  it("lists Personal To-dos and Tasks in To-dos' place, Tasks with what needs the owner", async () => {
+  it("opens the workbench from the shared Tasks entry without a legacy To-do count", async () => {
     const { all, pages, more } = await render(["tasks_contracts_v1", "modules", "module.personal-todos"]);
     expect(keys(all)).not.toContain("todos");
     expect(keys(pages)).toEqual(expect.arrayContaining(["tasks", "personal-todos"]));
@@ -106,9 +106,10 @@ describe.runIf(withPersonalTodos)("To-dos split into Personal To-dos and Tasks",
     expect(personal.label).toBe(t("sidebar.nav_personal_todos"));
     expect(href(personal.to)).toBe("/personal-todos");
     const tasks = all.find((p) => p.k === "tasks")!;
-    expect(tasks.badge).toBe(2);
-    expect(tasks.badgeTone).toBe("attention");
-    expect(tasks.badgeLabel).toBe(t("sidebar.tasks_badge_title", { count: 2 }));
+    expect(tasks.label).toBe(t("sidebar.nav_workbench"));
+    expect(href(tasks.to)).toBe("/workbench");
+    expect(tasks.badge).toBeUndefined();
+    expect(tasks.badgeLabel).toBeUndefined();
   });
 
   it("shows Tasks alone when the optional module is off", async () => {
@@ -116,7 +117,7 @@ describe.runIf(withPersonalTodos)("To-dos split into Personal To-dos and Tasks",
     expect(keys(all)).not.toContain("todos");
     expect(keys(pages)).toContain("tasks");
     expect(keys(all)).not.toContain("personal-todos");
-    expect(all.find((p) => p.k === "tasks")!.badge).toBe(2);
+    expect(href(all.find((p) => p.k === "tasks")!.to)).toBe("/workbench");
   });
 
   it.each([
@@ -160,6 +161,7 @@ describe.runIf(withPersonalTodos)("To-dos split into Personal To-dos and Tasks",
 
     act(() => chooseManager("work"));
     await flush();
+    expect(href(read!.all.find((p) => p.k === "tasks")!.to)).toBe("/workbench?manager=work");
     expect(keys(read!.all)).toContain("personal-todos");
     expect(keys(read!.pages)).toContain("personal-todos");
 

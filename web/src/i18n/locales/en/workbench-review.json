@@ -11,5 +11,13 @@
   "send": "Request rework",
   "stale": "The review or delivery changed. Open the task to check it again.",
   "failed": "Couldn't submit your review. Your input is still here. Check it and retry.",
-  "unknown": "Submission is unconfirmed. Open the task to check before sending again."
+  "unknown": "Submission is unconfirmed. Open the task to check before sending again.",
+  "legacy": "Individual review is unavailable. You can still ask about a criterion.",
+  "require_all": "Review each item before accepting the whole task. Comments stay with their criterion.",
+  "pass_one": "Pass item",
+  "passed_one": "Item passed",
+  "comment": "Comment",
+  "save": "Save comment",
+  "check_save": "Save unconfirmed. Your input is still here. Check and retry.",
+  "previous": "Earlier review"
 }

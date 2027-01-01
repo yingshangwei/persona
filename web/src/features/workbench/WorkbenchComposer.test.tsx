@@ -5,9 +5,12 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { WorkbenchComposer } from "./WorkbenchComposer";
 
 const mock = vi.hoisted(() => ({
-  feedback: vi.fn(), api: vi.fn(), queue: vi.fn(), retry: vi.fn(), entry: vi.fn(), adopt: vi.fn(), start: vi.fn(), refresh: vi.fn(),
+  cached: vi.fn(), tree: vi.fn(), feedback: vi.fn(), api: vi.fn(), queue: vi.fn(), retry: vi.fn(), entry: vi.fn(), adopt: vi.fn(), start: vi.fn(), refresh: vi.fn(),
 }));
-vi.mock("../../i18n", () => ({ t: (key: string) => key }));
+vi.mock("../../i18n", () => ({ t: (key: string, vars?: { name?: string }) => vars?.name ? key + " " + vars.name : key }));
+vi.mock("../../lib/direction-tree", async (original) => ({
+  ...await original<typeof import("../../lib/direction-tree")>(), directionTreeNow: mock.tree,
+}));
 vi.mock("../../lib/api", () => ({
   api: mock.api, credentialOwner: () => "viewer", onCredentialChange: () => () => {},
   errorText: (e: Error) => e.message,
@@ -24,7 +27,7 @@ vi.mock("../../lib/outbox", () => ({
   adoptConversation: mock.adopt, queueToSession: mock.queue, retryOutboxEntry: mock.retry, outboxEntry: mock.entry,
   outboxKey: (m: string, s: string) => [m, s].join("/"), noteSent: vi.fn(), entryReason: () => "offline",
 }));
-vi.mock("../../lib/store", () => ({ refreshAssistant: mock.refresh }));
+vi.mock("../../lib/store", () => ({ refreshAssistant: mock.refresh, useStore: mock.cached }));
 vi.mock("../../lib/viewport", () => ({ enterSends: () => true, hasFinePointer: () => true }));
 vi.mock("../../ui/icons", () => ({ Icon: () => null }));
 vi.mock("../../ui/atoms", () => ({
@@ -73,7 +76,7 @@ it("uses the actual main machine and keeps follow-ups and the native dialog on t
   type("second");
   await submit();
   await open();
-  expect(mock.api).toHaveBeenCalledTimes(1);
+  expect(mock.api).toHaveBeenCalledTimes(2);
   expect(mock.api).toHaveBeenCalledWith("/assistant", expect.objectContaining({ headers: { "X-Persona-Manager": "alpha" } }));
   expect(mock.queue.mock.calls.map(([mid, sid, { text }]) => [mid, sid, text])).toEqual([
     ["desktop", "chat", "first"], ["desktop", "chat", "second"],
@@ -170,6 +173,7 @@ it("pins a newly started chat and never creates one after a failed lookup", asyn
   expect(input().value).toBe("first");
   await submit();
   expect(mock.start).toHaveBeenCalledWith({ main: true, prompt: "first" }, { "X-Persona-Manager": "alpha" }, "operation", expect.anything());
+  mock.api.mockResolvedValueOnce({ ...main, main:"new" });
   type("again");
   await submit();
   expect(mock.queue).toHaveBeenCalledWith("desktop", "new", { text: "again" }, expect.anything());
@@ -241,4 +245,215 @@ it("inspects a failed send without dispatching again or losing its error", async
   expect(host.querySelector('[role="alert"]')?.textContent).toBe("offline");
   expect(input().value).toBe("please check");
   expect(mock.retry).not.toHaveBeenCalled();
+});
+
+const ownerChat = { session_id: "dir-1", machine_id: "remote", status: "idle", manager: "alpha", assistant: true };
+const directions = { ...main, leaders: ["dir-1"], conversations: [ownerChat] };
+const atlas = { id: "dir-1", name: "Atlas", tasks: [{ id: "todo_17", title: "Update inventory" }] };
+function directory(info: unknown = directions, rows: unknown[] = [atlas]) {
+  mock.api.mockImplementation(async (path) => {
+    if (path === "/assistant") return info;
+    if (path === "/assistant/directions/tree") return { directions: rows };
+    throw new Error("unexpected route");
+  });
+}
+
+it("uses an exact task reference and the real leader session for follow-ups until returning to main", async () => {
+  directory();
+  type("Please check todo_17");
+  await submit();
+  expect(mock.api).toHaveBeenCalledWith("/assistant/directions/tree", expect.objectContaining({
+    headers: { "X-Persona-Manager": "alpha" }, skipManagerSelection: true,
+  }));
+  expect(mock.queue).toHaveBeenCalledWith("remote", "dir-1", { text: "Please check todo_17" }, expect.anything());
+  expect(host.querySelector('[data-testid="workbench-receipt"]')?.textContent).toContain("Atlas");
+  await click("workbench-composer.replies");
+  expect(host.textContent).toContain("alpha/remote/dir-1");
+  await click("Close");
+  type("Continue");
+  await submit();
+  expect(mock.queue).toHaveBeenLastCalledWith("remote", "dir-1", { text: "Continue" }, expect.anything());
+  await click("workbench-composer.return_main");
+  type("Something else");
+  await submit();
+  expect(mock.queue).toHaveBeenLastCalledWith("desktop", "chat", { text: "Something else" }, expect.anything());
+  expect(mock.queue).toHaveBeenCalledTimes(3);
+  expect(mock.start).not.toHaveBeenCalled();
+});
+
+it.each(["@Atlas please check", "Atlas: review", "Please review Update inventory"])(
+  "routes %s only to a configured current leader", async (message) => {
+    directory();
+    type(message);
+    await submit();
+    expect(mock.queue).toHaveBeenCalledWith("remote", "dir-1", { text: message }, expect.anything());
+    expect(mock.queue).toHaveBeenCalledTimes(1);
+  },
+);
+
+it.each([
+  ["inactive", { ...directions, leaders: ["dir-2"] }, [atlas], "@Atlas status"],
+  ["external", directions, [{ ...atlas, external: true }], "todo_17"],
+  ["secretary", directions, [{ ...atlas, secretary: true }], "todo_17"],
+  ["ambiguous", directions, [atlas, { ...atlas, id: "dir-2" }], "Update inventory"],
+  ["foreign", { ...directions, conversations: [{ ...ownerChat, manager: "beta" }] }, [atlas], "todo_17"],
+  ["archived", { ...directions, conversations: [{ ...ownerChat, archived: true }] }, [atlas], "todo_17"],
+  ["offline", { ...directions, conversations: [{ ...ownerChat, status: "offline" }] }, [atlas], "todo_17"],
+  ["unknown address", directions, [atlas], "@Missing please check"],
+  ["prefix", directions, [atlas], "todo_170"],
+] as const)("holds %s matches until explicitly sent to main", async (_label, info, rows, text) => {
+  directory(info, [...rows]);
+  type(text);
+  await submit();
+  expect(mock.queue).not.toHaveBeenCalled();
+  expect(input().value).toBe(text);
+  expect(input().readOnly).toBe(true);
+  await submit();
+  expect(mock.queue).not.toHaveBeenCalled();
+  await click("workbench-composer.send_main");
+  expect(mock.queue).toHaveBeenCalledWith("desktop", "chat", { text }, expect.anything());
+  expect(mock.queue).toHaveBeenCalledTimes(1);
+});
+
+it.each([
+  ["ordinary mention", directions, [atlas], "Check the Atlas map"],
+
+  ["substring", directions, [atlas], "Update inventorylist"],
+] as const)("keeps %s matches on the main chat", async (_label, info, rows, text) => {
+  directory(info, [...rows]);
+  type(text);
+  await submit();
+  expect(mock.queue).toHaveBeenCalledWith("desktop", "chat", { text }, expect.anything());
+  expect(mock.queue).toHaveBeenCalledTimes(1);
+});
+
+it("keeps an explicit reference on a tree read failure and never tries main after posting to a leader", async () => {
+  mock.api.mockResolvedValueOnce(directions).mockRejectedValueOnce(new Error("unsupported"));
+  type("todo_17");
+  await submit();
+  expect(mock.queue).not.toHaveBeenCalled();
+  await click("workbench-composer.send_main");
+  expect(mock.queue).toHaveBeenCalledWith("desktop", "chat", { text: "todo_17" }, expect.anything());
+  directory();
+  mock.queue.mockReturnValueOnce({ id: "uncertain", sent: Promise.resolve(false) });
+  mock.entry.mockReturnValueOnce({ state: "failed", inDoubt: true });
+  type("todo_17 again");
+  await submit();
+  expect(mock.queue).toHaveBeenLastCalledWith("remote", "dir-1", { text: "todo_17 again" }, expect.anything());
+  mock.retry.mockReturnValueOnce({ id: "uncertain", sent: Promise.resolve(true) });
+  directory(main);
+  await submit();
+  expect(mock.retry).toHaveBeenCalledWith("remote", "dir-1", "uncertain");
+  expect(mock.queue).toHaveBeenCalledTimes(2);
+  type("Continue");
+  await submit();
+  expect(host.textContent).toContain("workbench-composer.leader_changed");
+  expect(mock.queue).toHaveBeenCalledTimes(2);
+});
+
+it("does not consult routing for a separate topic, even with explicit references", async () => {
+  directory();
+  mock.start.mockResolvedValueOnce({ session: { machine_id: "other", session_id: "separate" } });
+  await click("workbench-composer.new_topic");
+  type("@Atlas todo_17");
+  await submit();
+  type("todo_17");
+  await submit();
+  expect(mock.api).not.toHaveBeenCalled();
+  expect(mock.queue).toHaveBeenCalledWith("other", "separate", { text: "todo_17" }, expect.anything());
+});
+
+it("does not dispatch a stale direction read after a manager switch", async () => {
+  let finish!: (rows: unknown) => void;
+  mock.api.mockResolvedValueOnce(directions).mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+  type("todo_17");
+  await submit();
+  render("beta");
+  await act(async () => { finish({ directions: [atlas] }); });
+  expect(mock.queue).not.toHaveBeenCalled();
+  expect(mock.start).not.toHaveBeenCalled();
+});
+
+const twins = { ...directions, leaders: ["dir-1", "dir-2"], conversations: [ownerChat, { ...ownerChat, session_id: "dir-2" }] };
+const other = { id: "dir-2", name: "Paper", tasks: [{ id: "todo_2", title: "Update inventory" }] };
+
+it("offers only verified choices for conflicting owners and posts the original draft once", async () => {
+  directory(twins, [atlas, other]);
+  type("Update inventory");
+  await submit();
+  expect(mock.queue).not.toHaveBeenCalled();
+  expect(input().readOnly).toBe(true);
+  expect(host.textContent).toContain("workbench-composer.send_leader Atlas");
+  expect(host.textContent).toContain("workbench-composer.send_leader Paper");
+  await submit();
+  expect(mock.queue).not.toHaveBeenCalled();
+  await click("workbench-composer.send_leader Paper");
+  expect(mock.queue).toHaveBeenCalledWith("remote", "dir-2", { text: "Update inventory" }, expect.anything());
+  expect(mock.queue).toHaveBeenCalledTimes(1);
+  expect(input().value).toBe("");
+});
+
+it("does not transfer a choice to a renamed or moved destination", async () => {
+  directory(twins, [atlas, other]);
+  type("Update inventory");
+  await submit();
+  directory(twins, [atlas, { ...other, name: "New label" }]);
+  await click("workbench-composer.send_leader Paper");
+  expect(mock.queue).not.toHaveBeenCalled();
+  expect(input().value).toBe("Update inventory");
+  await click("workbench-composer.edit");
+  expect(input().readOnly).toBe(false);
+  expect(input().value).toBe("Update inventory");
+  expect(mock.queue).not.toHaveBeenCalled();
+});
+
+it("shows the current sidebar destination before send and rechecks it on submit", async () => {
+  mock.cached.mockReturnValue(directions);
+  mock.tree.mockReturnValue({ directions: [atlas] });
+  directory(twins, [other]);
+  type("Update inventory");
+  expect(host.textContent).toContain("workbench-composer.send_leader Atlas");
+  expect(mock.queue).not.toHaveBeenCalled();
+  await submit();
+  expect(mock.queue).not.toHaveBeenCalled();
+  expect(host.textContent).toContain("workbench-composer.send_leader Paper");
+});
+
+it("shows the verified name before its only dispatch even on a cold sidebar", async () => {
+  directory();
+  let seen = "";
+  mock.queue.mockImplementationOnce(() => {
+    seen = host.querySelector('[data-testid="workbench-receipt"]')?.textContent ?? "";
+    return { id: "client-1", sent: Promise.resolve(true) };
+  });
+  type("todo_17");
+  await submit();
+  expect(seen).toContain("Atlas");
+  expect(mock.queue).toHaveBeenCalledTimes(1);
+});
+
+it.each(["@Atlas @Paper check", "@Missing todo_17", "todo_17 todo_404"])(
+  "never uses one valid match to route a conflicting request: %s", async (text) => {
+    directory(twins, [atlas, other]);
+    type(text);
+    await submit();
+    expect(mock.queue).not.toHaveBeenCalled();
+    expect(input().value).toBe(text);
+    expect(host.textContent).toContain("workbench-composer.choose");
+    if (text.includes("@Paper")) expect(host.textContent).toContain("workbench-composer.send_leader Paper");
+  },
+);
+
+it("requires an explicit destination if the main conversation moved", async () => {
+  type("first");
+  await submit();
+  mock.api.mockResolvedValue({...main, main:"next", main_machine_id:"other"});
+  type("second");
+  await submit();
+  expect(mock.queue).toHaveBeenCalledTimes(1);
+  expect(input().value).toBe("second");
+  expect(host.textContent).toContain("workbench-composer.changed");
+  const mainAction = Array.from(host.querySelectorAll("button")).find(b=>b.textContent === "workbench-composer.send_main")!;
+  await act(async () => mainAction.click());
+  expect(mock.queue.mock.calls[1].slice(0,2)).toEqual(["other","next"]);
 });

@@ -86,7 +86,10 @@ function AnswerRound({ task, ask, owner, onAnswered, openDetail }: Props & { ask
     ? (question.options ?? []).map(o => ({ label: o.label, leads_to: o.description, id: undefined }))
     : askOptions(ask);
   const title = question?.question || ask.headline || ask.question || ask.verdict;
-  const background = [question?.body, ask.detail, ask.background, ask.stands, ask.cost_of_waiting];
+  const background = [...new Set([question?.body, ask.background, ask.stands, ask.cost_of_waiting])]
+    .filter(line => line && line !== title);
+  const more = ask.detail || ask.question;
+  const expanded = more && more !== title && !background.includes(more);
   const explain = !question && ask.responses?.includes("explain_first");
   const recommend = question?.recommend || ask.recommend;
   const custom = cardOffer(ask.card, "write_other", true);
@@ -124,12 +127,12 @@ function AnswerRound({ task, ask, owner, onAnswered, openDetail }: Props & { ask
 
   function row(value: string, label: string, detail?: string, recommended = false) {
     return (
-      <label key={value} className="flex min-h-11 items-center gap-2 rounded-control px-2 py-1.5 hover:bg-hover has-checked:bg-field">
+      <label key={value} className="wb-option flex min-h-11 cursor-pointer items-start gap-2 px-3 py-3">
         <input type="radio" name={name} value={value} checked={choice === value} disabled={locked}
-          onChange={() => setChoice(value)} className="shrink-0 accent-accent" />
-        <span className="min-w-0 text-meta text-ink">
+          onChange={() => setChoice(value)} className="mt-1 shrink-0" />
+        <span className="min-w-0 text-sm font-semibold">
           {label}{recommended && <RecommendedTag assistant />}
-          {detail && <span className="block text-label whitespace-pre-wrap text-ink-2">{detail}</span>}
+          {detail && <span className="wb-secondary mt-1 block text-meta whitespace-pre-wrap font-normal">{detail}</span>}
         </span>
       </label>
     );
@@ -138,16 +141,24 @@ function AnswerRound({ task, ask, owner, onAnswered, openDetail }: Props & { ask
   return (
     <div className="flex min-w-0 flex-col gap-2 [overflow-wrap:anywhere]">
       <fieldset className="min-w-0">
-        <legend className="w-full text-meta font-medium whitespace-pre-wrap text-ink">{title}</legend>
-        {[...new Set(background)].map(line => line && line !== title &&
-          <p key={line} className="mt-1 whitespace-pre-wrap text-label text-ink-2">{line}</p>)}
+        <legend className="wb-heading mb-2 w-full whitespace-pre-wrap">{title}</legend>
+        {background.map(line =>
+          <p key={line} className="wb-secondary mt-1 whitespace-pre-wrap text-sm leading-6">{line}</p>)}
+        {expanded && <details className="my-2 text-meta" open={!!warning || !background.length}>
+          <summary className="wb-highlight cursor-pointer">{t("workbench.full_question")}</summary>
+          <p className="wb-secondary mt-2 whitespace-pre-wrap leading-6">{more}</p>
+        </details>}
         {warning && <p className="mt-1 text-label text-orange">{warning}</p>}
-        {ask.follow_up_preview && <p className="mt-1 whitespace-pre-wrap text-label text-ink-2">
+        {ask.follow_up_preview && <p className="wb-secondary mt-1 whitespace-pre-wrap text-sm leading-6">
           {t("assistant-decisionrow.follow_up_head")}{" "}{ask.follow_up_preview}
         </p>}
+        <div className="my-4 grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-2">
         {options.map(o => row("option:" + o.label, o.label, o.leads_to, !!recommend && (recommend === o.id || recommend === o.label)))}
+        </div>
+        <div className="mb-2 flex flex-wrap gap-2">
         {explain && row("explain", t("workbench-answer.explain"), t("assistant-decisionrow.explain_first_detail"))}
         {canWriteText && (options.length > 0 || explain) && row("custom", t("workbench-answer.custom"))}
+        </div>
         {writing && (
           <textarea rows={2} className={textareaClass} aria-label={t("assistant-decisionrow.reply_label")}
             placeholder={t("tasks-core.ask_reply_placeholder")} value={draft} readOnly={locked}
@@ -162,11 +173,11 @@ function AnswerRound({ task, ask, owner, onAnswered, openDetail }: Props & { ask
       {state !== "idle" && <p role={error ? "alert" : "status"} className={error ? "text-label text-orange" : "text-label text-ink-2"}>
         {feedback(state)}
       </p>}
-      <div className="flex flex-wrap gap-2">
+      <div className="wb-submit flex flex-wrap gap-2">
         {(options.length > 0 || explain || canWriteText) && (!locked || sending) && <Button tone="primary" disabled={!ready || ime.composing} busy={sending} onClick={() => void submit()}>
           {t("workbench-answer.confirm")}
         </Button>}
-        <Button tone="quiet" onClick={openDetail}>{t("workbench-answer.open")}</Button>
+        {locked && !sending && <Button tone="quiet" onClick={openDetail}>{t("workbench-answer.open")}</Button>}
       </div>
     </div>
   );
