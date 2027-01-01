@@ -62,21 +62,25 @@ export function sameDestination(a: ComposerTarget, b: ComposerTarget) {
 }
 
 // Neither a label nor a task worker's ID can establish a writable destination.
-function destination(row: Direction, tree: DirectionTree, info: AssistantInfo, manager: string): ComposerTarget | undefined {
+function destination(row: Direction, tree: DirectionTree, info: AssistantInfo, manager: string, online?: ReadonlySet<string>): ComposerTarget | undefined {
   if (row.external || row.secretary || row.id === info.main || !Array.isArray(info.leaders) ||
       !info.leaders.includes(row.id) || tree.directions.filter((d) => d.id === row.id).length !== 1) return;
   const chats = Array.isArray(info.conversations) ? info.conversations.filter((c) => c.session_id === row.id) : [];
   if (chats.length !== 1) return;
   const c = chats[0];
+  // Persona marks a quiescent Codex thread offline after it releases the
+  // process. Resume only a previously confirmed assistant on a live node.
+  const resumable = c.assistant === true && c.agent === "codex" && !!c.last_text?.trim() && c.manager === manager &&
+    c.state === "offline" && c.status === "offline" && !!online?.has(c.machine_id);
   if (!c.machine_id || (c.manager && c.manager !== manager) || c.assistant === false ||
-      c.deleted || c.archived || c.start_error || c.state === "offline" || c.state === "unknown" ||
-      !["idle", "working", "done"].includes(c.status)) return;
+      c.deleted || c.archived || c.start_error || c.read_only_reason || c.state === "unknown" ||
+      (!resumable && (c.state === "offline" || !["idle", "working", "done"].includes(c.status)))) return;
   const direction = row.name.trim() || c.title?.trim();
   if (direction) return { mid: c.machine_id, sid: c.session_id, direction };
 }
 
 export function composerRoute(
-  info: AssistantInfo, manager: string, text: string, tree?: DirectionTree | null, current?: ComposerTarget,
+  info: AssistantInfo, manager: string, text: string, tree?: DirectionTree | null, current?: ComposerTarget, online?: ReadonlySet<string>,
 ): ComposerRoute {
   const message = fold(text);
   const ids = new Set(text.split(/[^a-zA-Z0-9_-]+/));
@@ -109,7 +113,7 @@ export function composerRoute(
   const missingAddress = /^[@【]/.test(message) && !matches.some((row) => named(message, fold(row.name)));
   const missingTask = [...ids].some((id) => /^todo_/i.test(id) &&
     !context?.some(task => task.id === id) && !matches.some((row) => row.tasks?.some((task) => task.id === id)));
-  const targets = matches.flatMap((row) => destination(row, tree, info, manager) ?? []);
+  const targets = matches.flatMap((row) => destination(row, tree, info, manager, online) ?? []);
   // Never offer indistinguishable labels, or silently replace a pinned chat.
   const choices = targets.filter((a) => targets.filter((b) => fold(b.direction!) === fold(a.direction!)).length === 1);
   if (matches.length !== 1 || choices.length !== 1 || missingAddress || missingTask || mentions.length > 1) return { choices };
@@ -130,6 +134,17 @@ export async function workbenchLeader(
     } catch {
       // Explicit references and follow-ups need a decision if this optional read fails.
       tree = undefined;
+    }
+  }
+  if (tree && info.conversations?.some(c => c.status === "offline" && c.agent === "codex" && info.leaders?.includes(c.session_id))) {
+    try {
+      const result = await api<{machines: {id: string; manager?: string; online: boolean}[]}>("/machines", {
+        headers: stampedHeaders(manager), skipManagerSelection: true, signal, timeout: 3000, dedupe: false,
+      });
+      const online = new Set(result.machines.filter(m => m.online === true && m.manager === manager).map(m => m.id));
+      return composerRoute(info, manager, text, tree, current, online);
+    } catch {
+      // A missing machine snapshot never authorizes a dormant thread.
     }
   }
   return composerRoute(info, manager, text, tree, current);

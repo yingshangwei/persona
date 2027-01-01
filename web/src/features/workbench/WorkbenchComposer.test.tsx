@@ -481,3 +481,22 @@ it("routes a standalone task by the unique project in its title",async () => {
   await submit();
   expect(mock.queue.mock.calls[0].slice(0,2)).toEqual(["remote","dir-1"]);
 });
+
+it.each([
+  ["online",true,"alpha",true],
+  ["offline",false,"alpha",false],
+  ["foreign",true,"other",false],
+] as const)("only resumes a persisted Codex leader on a verified machine (%s)",async (_,online,manager,expected)=>{
+  const chat = {...ownerChat,status:"offline",state:"offline",agent:"codex",last_text:"Previous result"};
+  mock.api.mockImplementation(async path=>{
+    if (path === "/assistant") return {...directions,conversations:[chat]};
+    if (path === "/assistant/directions/tree") return {directions:[atlas]};
+    if (path === "/machines") return {machines:[{id:"remote",online,manager}]};
+    throw new Error("unexpected read");
+  });
+  type("@Atlas status");
+  await submit();
+  expect(mock.queue).toHaveBeenCalledTimes(expected ? 1 : 0);
+  if (expected) expect(mock.queue.mock.calls[0].slice(0,2)).toEqual(["remote","dir-1"]);
+  else expect(input().readOnly).toBe(true);
+});

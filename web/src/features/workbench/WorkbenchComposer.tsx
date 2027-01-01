@@ -56,10 +56,13 @@ function Composer({ manager, owner, shown, capture }: { capture?: CaptureFn; man
   }
   // Preview only from this manager's existing sidebar data. Always recheck before posting.
   const cached = useStore((s) => s.assistant);
+  const knownMachines = useStore(s => s.machines);
+  const online = new Set((Array.isArray(knownMachines) ? knownMachines : [])
+    .filter(m => m.online && m.manager === manager).map(m => m.id));
   const tree = useSyncExternalStore(subscribeDirectionTree, directionTreeNow, directionTreeNow);
   const preview = !topic && !draft.choices && !draft.retry && !draft.start && draft.text.trim() &&
     manager === shown && cached && (!cached.manager || cached.manager === manager) && tree
-    ? composerRoute(cached, manager, draft.text, tree, draft.target) : undefined;
+    ? composerRoute(cached, manager, draft.text, tree, draft.target, online) : undefined;
   const [dialog, setDialog] = useState<(Target & { manager: string })>();
   const box = useRef<HTMLTextAreaElement>(null);
   const active = useRef<AbortController | null>(null);
