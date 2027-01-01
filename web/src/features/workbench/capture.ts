@@ -1,3 +1,4 @@
+import { namesTask, references } from "./request-references";
 import { t } from "../../i18n";
 import { credentialOwner } from "../../lib/api";
 import { withQuoteBlock } from "../../lib/drafts";
@@ -12,18 +13,10 @@ export interface Capture {
 }
 export type CaptureFn = (attempt: Capture, manager: string, signal: AbortSignal, previous?: Reference) => Promise<Reference>;
 
-const fold = (s: string) => s.normalize("NFKC").toLowerCase().trim().replace(/\s+/g, " ");
-
 export function existingTask(rows: Reference[], text: string, previous?: Reference) {
-  const query = fold(text);
-  const labels = new Set(text.split(/[^a-zA-Z0-9_-]+/));
+  const { message: query, ids: labels } = references(text);
   const ids = [...labels].filter(k => /^todo_/i.test(k));
-  const matches = rows.filter(row => {
-    if (labels.has(row.id)) return true;
-    const title = fold(row.title);
-    return title && (query === title || query.startsWith(title + ":") || query.includes("「" + title + "」")
-      || query.includes('"' + title + '"') || (title.length >= 6 && query.includes(title) && /[^\x00-\x7f]/.test(title)));
-  });
+  const matches = rows.filter(row => namesTask(query, labels, row));
   if (matches.length > 1 || ids.some(id => matches[0]?.id !== id)) throw new Error(t("workbench-composer.ambiguous_task"));
   if (matches.length) return matches[0];
   // Only an explicit reference to the last instruction can inherit its task.
@@ -67,7 +60,9 @@ export function captureFor(owner: string): CaptureFn {
     if (attempt.reference) {
       const row = rows.find(r => r.id === attempt.reference?.id);
       if (!row) throw new Error(t("workbench-composer.ambiguous_task"));
-      return row;
+      // A first-turn retry must preserve the original quote byte for byte.
+      // A title edit cannot become a new conversation start operation.
+      return attempt.reference;
     }
     const match = existingTask(rows, attempt.text, previous);
     if (match) return match;

@@ -1,11 +1,10 @@
 import { api } from "../../lib/api";
 import { DIRECTION_TREE_PATH, normalizeTree, type Direction, type DirectionTree } from "../../lib/direction-tree";
 import { stampedHeaders } from "../../lib/manager-choice";
+import { containsTerm, declinesRouting, fold, namesTask, references } from "./request-references";
 import type { AssistantInfo } from "../../lib/types";
 
 export type ComposerTarget = { mid: string; sid: string; direction?: string };
-
-const fold = (text: string) => text.normalize("NFKC").toLowerCase().trim().replace(/\s+/g, " ");
 
 function named(message: string, name: string) {
   return !!name && (message === "@" + name || message.startsWith("@" + name + " ") ||
@@ -18,37 +17,18 @@ function named(message: string, name: string) {
 function mentionsProject(message: string, row: Direction) {
   const name = fold(row.name);
   if (row.external || row.secretary || !name || name.length < 3) return false;
-  const words = message.replace(/(?:https?:\/\/|www\.)\S+|[a-z0-9_.+-]+@\S+/gi, " ");
+  const words = references(message).message;
   // Plain English nouns may also name a project. Require project context,
   // a leading topic, or a mixed-script instruction before implicit routing.
   if (!/[\p{Script=Han}\p{Script=Katakana}\p{Script=Hiragana}]/u.test(words) &&
       !words.startsWith(name + " ") && !/\b(project|task|workspace|team)\b/.test(words)) return false;
   const prefix = name.split(" ")[0];
-  const match = (term: string) => {
-    const parts = words.split(term);
-    const boundary = /[a-z0-9_-]/;
-    return parts.some((part, i) => i > 0 &&
-      !(boundary.test(term[0]) && boundary.test(parts[i-1].slice(-1))) &&
-      !(boundary.test(term.slice(-1)) && boundary.test(part.charAt(0))));
-  };
-  return match(name) || (prefix !== name && /^[a-z][a-z0-9]{2,}$/.test(prefix) && match(prefix));
+  return containsTerm(words, name) || (prefix !== name && /^[a-z][a-z0-9]{2,}$/.test(prefix) && containsTerm(words, prefix));
 }
 
 function addresses(message: string, ids: ReadonlySet<string>, direction: Direction) {
   if (named(message, fold(direction.name))) return true;
-  return direction.tasks?.some(({ id, title }) => {
-    // IDs are opaque. Avoid accepting a prefix of another task ID.
-    if (id && ids.has(id)) return true;
-    const label = fold(title);
-    if (!label) return false;
-    if (message === label || message.startsWith(label + ":") ||
-        message.includes("「" + label + "」") || message.includes('"' + label + '"')) return true;
-    const at = message.indexOf(label);
-    if (at < 0 || label.length < 6) return false;
-    const bound = /[a-z0-9_-]/;
-    return !(bound.test(label[0]) && bound.test(message.charAt(at - 1))) &&
-      !(bound.test(label.at(-1)!) && bound.test(message.charAt(at + label.length)));
-  });
+  return direction.tasks?.some(task => namesTask(message, ids, task));
 }
 
 export interface ComposerRoute {
@@ -82,16 +62,16 @@ function destination(row: Direction, tree: DirectionTree, info: AssistantInfo, m
 export function composerRoute(
   info: AssistantInfo, manager: string, text: string, tree?: DirectionTree | null, current?: ComposerTarget, online?: ReadonlySet<string>,
 ): ComposerRoute {
-  const message = fold(text);
-  const ids = new Set(text.split(/[^a-zA-Z0-9_-]+/));
+  const { message, ids } = references(text);
   const explicit = /^[@【]/.test(message) || /(?:^|[^a-z0-9_-])todo_[a-z0-9_-]+/i.test(message);
   const unavailable = { choices: [] };
-  if (!tree) return current?.direction || explicit ? unavailable : {};
+  if (declinesRouting(message)) return unavailable;
+  if (!tree) return current?.direction || explicit || /^[^\s:]{1,64}:/.test(message) ? unavailable : {};
   const matches = tree.directions.filter((row) => addresses(message, ids, row));
   // A standalone task has no supervisor. Use a single unambiguous project
   // reference from the task itself to find its lead without moving ownership.
   const home = matches.find(row => row.secretary);
-  const context = home?.tasks?.filter(task => ids.has(task.id) || message.includes(fold(task.title)));
+  const context = home?.tasks?.filter(task => namesTask(message, ids, task));
   const textWithContext = [message, ...(context ?? []).map(task => fold(task.title))].join(" ");
   const projects = tree.directions.filter(row => mentionsProject(textWithContext, row));
   if (home && projects.length) matches.splice(matches.indexOf(home), 1);

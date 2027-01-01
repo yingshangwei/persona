@@ -41,3 +41,36 @@ it("checks later pages for the target before creating", async () => {
   expect(await capture({...attempt,text:"todo_report"},"mine",signal)).toEqual(a);
   expect(m.create).not.toHaveBeenCalled();
 });
+
+it.each([
+  ["September report", "Please update September report for next week"],
+  ["Update inventory", "Please review Update inventory"],
+  ["September report", "请核对 September report 的数据"],
+  ["项目联调进度跟踪", "今天跟进项目联调进度跟踪的结果"],
+])("reuses the named task in a sentence without creating a duplicate: %s",async(title,text)=>{
+  const row = {id:"todo_17",title};
+  m.read.mockResolvedValueOnce({data:{tasks:[{...row,manager:"mine"}]}});
+  expect(await capture({...attempt,text},"mine",signal)).toEqual(row);
+  expect(m.create).not.toHaveBeenCalled();
+});
+
+it("uses only standalone ID and title mentions from the actual instruction",()=>{
+  const row={id:"todo_17",title:"September report"};
+  for (const message of [
+    "只检查这个 URL 的可访问性 https://example.org/?ref=todo_17",
+    "Please inspect todo_17@example.org",
+    "Review September report_v2",
+    "Read September reports",
+    "Read my-September report",
+  ]) expect(existingTask([row],message)).toBeUndefined();
+  expect(existingTask([row],"汇总 todo_17 和 https://example.org/todo_404")).toEqual(row);
+  expect(existingTask([row],"Please check September reports and September report")).toEqual(row);
+});
+
+it("preserves the original quoted title on a start retry after the task was renamed",async()=>{
+  const original={id:"todo_17",title:"Report before edits"};
+  m.read.mockResolvedValueOnce({data:{tasks:[{...original,title:"Updated title",manager:"mine"}]}});
+  const retry=await capture({...attempt,reference:original},"mine",signal);
+  expect(quotedInstruction(retry,attempt.text)).toBe(quotedInstruction(original,attempt.text));
+  expect(m.create).not.toHaveBeenCalled();
+});

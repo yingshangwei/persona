@@ -500,3 +500,45 @@ it.each([
   if (expected) expect(mock.queue.mock.calls[0].slice(0,2)).toEqual(["remote","dir-1"]);
   else expect(input().readOnly).toBe(true);
 });
+
+it.each([
+  "不要交给 Atlas，我要自己做",
+  "别转发给 Atlas",
+  "Don't send this task to Atlas",
+  "Please do not route this project to Atlas",
+])("holds a negative routing instruction for editing or an explicit main send: %s", async text => {
+  directory();
+  type(text);
+  await submit();
+  expect(mock.queue).not.toHaveBeenCalled();
+  expect(mock.start).not.toHaveBeenCalled();
+  expect(input().value).toBe(text);
+  await click("workbench-composer.edit");
+  expect(input().readOnly).toBe(false);
+  expect(input().value).toBe(text);
+  await submit();
+  await click("workbench-composer.send_main");
+  expect(mock.queue).toHaveBeenCalledTimes(1);
+  expect(mock.queue).toHaveBeenCalledWith("desktop", "chat", { text }, expect.anything());
+});
+
+it.each([
+  "只检查这个 URL 的可访问性 https://example.org/?ref=todo_17",
+  "Review https://example.org/todo_17 and www.example.org/Atlas",
+  "请检查 todo_17@example.org 的邮箱格式",
+])("does not route using an ID inside an address: %s", async text => {
+  directory();
+  type(text);
+  await submit();
+  expect(mock.queue).toHaveBeenCalledWith("desktop", "chat", { text }, expect.anything());
+});
+
+it("does not silently use the main conversation for a colon address when the tree is unavailable", async () => {
+  mock.api.mockResolvedValueOnce(directions).mockRejectedValueOnce(new Error("unavailable"));
+  type("Atlas：跟进发版");
+  await submit();
+  expect(mock.queue).not.toHaveBeenCalled();
+  expect(input().value).toBe("Atlas：跟进发版");
+  await click("workbench-composer.edit");
+  expect(input().readOnly).toBe(false);
+});
