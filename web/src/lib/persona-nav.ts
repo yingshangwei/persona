@@ -67,7 +67,7 @@ export function firstAndCurrent<T>(list: readonly T[], n: number, isCurrent: (x:
 
 /** Generic Web task entry. Keep the stored page key and all native list/detail routes intact. */
 export function taskLanding(manager?: string): Extract<Route, { name: "tasks" }> {
-  return { name: "tasks", workbench: true, ...(manager ? { manager } : {}) };
+  return manager ? { name: "tasks", workbench: true, manager } : { name: "tasks", workbench: true };
 }
 
 /** The page entries under Persona, in the sidebar's order (the app's "Assistant" first, then Overview, Inbox, Messages

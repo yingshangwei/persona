@@ -543,13 +543,7 @@ function Shell({ onSignIn }: { onSignIn: () => void }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [picked]);
   const palette = usePalette();
-  const savedLayout = useLayout();
-  // Keep the review queue next to its question. Leaving the workbench restores
-  // the user's regular column preference without writing it to local storage.
-  const inWorkbench = route.name === "tasks" && !!route.workbench;
-  const [showColumn, setShowColumn] = useState(false);
-  useEffect(() => { if (!inWorkbench) setShowColumn(false); }, [inWorkbench]);
-  const layout = inWorkbench && !showColumn ? { ...savedLayout, maximized: true } : savedLayout;
+  const layout = useLayout();
   const [newAgent, setNewAgent] = useState(false);
   const [preset, setPreset] = useState<NewAgentPreset | null>(null);
   useEffect(() => preloadPages(), []);
@@ -846,10 +840,7 @@ function Shell({ onSignIn }: { onSignIn: () => void }) {
       break;
     case "tasks":
       main = route.workbench
-        ? <Workbench manager={route.manager} onToggleSidebar={narrow ? toggle : () => {
-            if (!showColumn && savedLayout.maximized) revealSidebar();
-            setShowColumn(value => !value);
-          }} />
+        ? <Workbench manager={route.manager} onToggleSidebar={toggle} />
         : route.conversation || route.direction
         ? <ScopedTasksPage route={route} onToggleSidebar={toggle} />
         : <TasksBasicPage selectedId={route.id} manager={route.manager} onToggleSidebar={toggle} />;

@@ -5,8 +5,9 @@ import { defaultKnown, messageManager, sameManager, useShownManager } from "../.
 import { onHubEvent } from "../../lib/store";
 import { useRoster } from "../../lib/managers";
 import { navigate } from "../../lib/router";
-import { ONE_PANE, useMedia } from "../../lib/viewport";
-import { Button, cx, Dialog, IconButton, Spinner } from "../../ui/atoms";
+import { getLayout, toggleMaximized } from "../../lib/layout";
+import { NARROW, ONE_PANE, useMedia } from "../../lib/viewport";
+import { Button, Dialog, IconButton, Spinner } from "../../ui/atoms";
 import { ago } from "../../lib/format";
 import { Icon } from "../../ui/icons";
 import {
@@ -36,6 +37,13 @@ interface Context {
 }
 
 export function Workbench({ manager, onToggleSidebar }: Props) {
+  const narrow = useMedia(NARROW);
+  useEffect(() => {
+    if (narrow) return;
+    const wasMaximized = getLayout().maximized;
+    if (!wasMaximized) toggleMaximized();
+    return () => { if (getLayout().maximized !== wasMaximized) toggleMaximized(); };
+  }, [narrow]);
   const shown = useShownManager();
   const owner = useSyncExternalStore(subscribeCredentialOwner, credentialOwner, credentialOwner);
   const target = manager || shown;
@@ -43,17 +51,17 @@ export function Workbench({ manager, onToggleSidebar }: Props) {
   const writable = !!target && resolveTargetTasksCapability({roster, linkManager:target}).canWrite;
   return (
     <div className="flex h-full min-h-0 flex-1 flex-col bg-page text-ink" data-testid="workbench">
-      <header className="wb-head flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-[var(--wb-stroke)] bg-surface px-3 py-2 md:flex-nowrap md:px-5 md:py-3">
+      <header className="wb-head flex shrink-0 items-center border-b bg-surface">
         <div className="flex shrink-0 items-center gap-2">
-          {onToggleSidebar && <IconButton icon="sidebar" label={t("app.sidebar")} onClick={onToggleSidebar} />}
+          {onToggleSidebar && <IconButton icon="sidebar" label={t("app.sidebar")} onClick={narrow ? onToggleSidebar : toggleMaximized} />}
           <h1 className="flex items-center gap-2 text-base font-semibold">
             <span className="wb-highlight"><Icon name="inbox" size={21} /></span>{t("workbench.title")}
           </h1>
         </div>
-        <div className="order-last mx-auto min-w-0 basis-full md:order-none md:max-w-4xl md:flex-1">
+        <div className="wb-command mx-auto min-w-0">
           <WorkbenchComposer manager={target} capture={writable ? captureFor(owner) : undefined} />
         </div>
-        <button type="button" className="wb-secondary ml-auto flex min-h-9 shrink-0 items-center gap-1.5 rounded-control px-2 text-meta hover:bg-hover md:ml-0"
+        <button type="button" className="wb-secondary wb-original"
           onClick={() => navigate({ name: "tasks", manager: target })}>
           <Icon name="list" size={16} />{t("workbench.original")}
         </button>
@@ -68,12 +76,11 @@ const views = {needs_you:"inbox", active:"checklist", monitors:"clock", contexts
 function Workspace(ctx: Context) {
   const [view, setView] = useState<View>("needs_you");
   const tabs = (
-    <nav className="wb-side-tabs flex shrink-0 items-center gap-1 overflow-x-auto border-b border-[var(--wb-stroke)] bg-surface px-3 md:gap-3 md:px-5"
+    <nav className="wb-side-tabs"
       aria-label={t("workbench.title")}>
       {(Object.keys(views) as View[]).map(value =>
         <button type="button" key={value} aria-pressed={value === view} onClick={() => setView(value)}
-          className={cx("flex min-h-11 shrink-0 items-center gap-1.5 whitespace-nowrap border-b-2 px-2 text-meta",
-            view === value ? "wb-highlight border-current font-semibold" : "wb-secondary border-transparent hover:bg-hover")}>
+          className={view === value ? "wb-highlight" : "wb-secondary"}>
           <Icon name={views[value]} size={15} />{t(`workbench.${value}`)}
         </button>
       )}
@@ -170,7 +177,7 @@ function WorkList({ owner, manager, view }: Context & { view: ListView }) {
               <button type="button" key={keyFor(row)} onClick={() => pick(row)}
                 className="mb-1 flex w-full items-start gap-3 rounded-card px-3 py-4 text-start hover:bg-hover"
                 aria-current={row === selected && !narrow ? "true" : undefined}>
-                <span className="wb-icon wb-secondary grid size-8 shrink-0 place-items-center rounded-control bg-inset">
+                <span className="wb-icon wb-secondary rounded-control bg-inset">
                   <Icon name={row.phase === "pending_review" ? "checklist" : row.phase === "needs_you" ? "chat" : "file"} size={16} />
                 </span>
                 <span className="min-w-0 flex-1">
@@ -185,13 +192,13 @@ function WorkList({ owner, manager, view }: Context & { view: ListView }) {
         </div>
       )}
       {!narrow && list && !rows.length && !error && <div className="m-auto space-y-2 text-center">
-        <span className="wb-highlight inline-flex rounded-full bg-[var(--wb-soft)] p-3"><Icon name="check" size={24}/></span>
+        <span className="wb-highlight inline-flex rounded-full bg-inset p-3"><Icon name="check" size={24}/></span>
         <p className="text-base font-semibold">{t(view === "needs_you" ? "workbench.caught_up" : "workbench.empty")}</p>
         <p className="text-meta text-ink-2">{t("workbench.new_hint")}</p>
       </div>}
       {selected && (!narrow || opened) && (
         <div key={keyFor(selected)} className="min-w-0 flex-1 overflow-y-auto">
-          <div className="mx-auto max-w-4xl px-3 pb-6 pt-2 md:px-6 md:pt-4 lg:px-10">
+          <div className="wb-item mx-auto max-w-4xl pb-6">
             {narrow && <Button icon="arrowLeft" onClick={() => setOpened(false)}>{t("workbench.list")}</Button>}
             {narrow && error && <p role="alert" className="text-label text-red">{error}</p>}
             <WorkItem key={keyFor(selected)} row={selected} owner={owner} onAnswered={advance} onRefresh={load}
