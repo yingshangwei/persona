@@ -16,5 +16,11 @@
   "tasks_failed": "Couldn’t load scheduled tasks and follow-ups.",
   "watches_failed": "Couldn’t load message and activity watches.",
   "unavailable": "This list is unavailable for the current assistant.",
-  "scheduled": "Times are local. Enabled means the schedule is on. See the last run for its outcome."
+  "scheduled": "Times are local. A successful run confirms completion. Check the output for data coverage.",
+  "history_failed": "Couldn’t load run history. Only schedule records are shown.",
+  "last_success": "Last confirmed success {time}",
+  "no_success": "No confirmed success time in recent records",
+  "overdue": "The scheduled time has passed without a recorded run. It may have been missed.",
+  "stale": "This schedule may be out of date. Refresh to check the latest run.",
+  "check_runs": "Check run history in Schedules"
 }

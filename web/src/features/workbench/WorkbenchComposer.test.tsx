@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { WorkbenchComposer } from "./WorkbenchComposer";
 
 const mock = vi.hoisted(() => ({
-  api: vi.fn(), queue: vi.fn(), retry: vi.fn(), entry: vi.fn(), adopt: vi.fn(), start: vi.fn(), refresh: vi.fn(),
+  feedback: vi.fn(), api: vi.fn(), queue: vi.fn(), retry: vi.fn(), entry: vi.fn(), adopt: vi.fn(), start: vi.fn(), refresh: vi.fn(),
 }));
 vi.mock("../../i18n", () => ({ t: (key: string) => key }));
 vi.mock("../../lib/api", () => ({
@@ -19,7 +19,7 @@ vi.mock("../../lib/format", () => ({ uuid: () => "operation" }));
 vi.mock("../../lib/manager-choice", () => ({
   useShownManager: () => "alpha", stampedHeaders: (id: string) => ({ "X-Persona-Manager": id }),
 }));
-vi.mock("../../lib/message-send", () => ({ useMessageFeedback: () => "" }));
+vi.mock("../../lib/message-send", () => ({ useMessageFeedback: mock.feedback }));
 vi.mock("../../lib/outbox", () => ({
   adoptConversation: mock.adopt, queueToSession: mock.queue, retryOutboxEntry: mock.retry, outboxEntry: mock.entry,
   outboxKey: (m: string, s: string) => [m, s].join("/"), noteSent: vi.fn(), entryReason: () => "offline",
@@ -29,8 +29,10 @@ vi.mock("../../lib/viewport", () => ({ enterSends: () => true, hasFinePointer: (
 vi.mock("../../ui/icons", () => ({ Icon: () => null }));
 vi.mock("../../ui/atoms", () => ({
   Spinner: () => null,
-  Dialog: ({ open, children }: { open: boolean; children: ReactNode }) => open ? <div role="dialog">{children}</div> : null,
-  IconButton: ({ onClick }: { onClick: () => void }) => <button type="button" onClick={onClick} />,
+  Dialog: ({ open, children, onClose }: { open: boolean; children: ReactNode; onClose: () => void }) =>
+    open ? <div role="dialog"><button onClick={onClose}>Close</button>{children}</div> : null,
+  IconButton: ({ onClick, label, disabled }: { onClick: () => void; label: string; disabled?: boolean }) =>
+    <button type="button" onClick={onClick} disabled={disabled}>{label}</button>,
 }));
 vi.mock("../../views/chat/ChatView", () => ({
   ChatView: ({ mid, sid, assistantManager }: { mid: string; sid: string; assistantManager: string }) =>
@@ -172,4 +174,71 @@ it("pins a newly started chat and never creates one after a failed lookup", asyn
   await submit();
   expect(mock.queue).toHaveBeenCalledWith("desktop", "new", { text: "again" }, expect.anything());
   expect(mock.start).toHaveBeenCalledTimes(1);
+});
+
+async function click(label: string) {
+  const button = Array.from(host.querySelectorAll("button")).find((item) => item.textContent?.includes(label));
+  expect(button?.disabled).toBe(false);
+  await act(async () => { button!.click(); });
+}
+
+it("opens the original chat from a live receipt and preserves the follow-up draft", async () => {
+  let finish!: (ok: boolean) => void;
+  mock.queue.mockReturnValueOnce({ id: "sent-once", sent: new Promise<boolean>((resolve) => { finish = resolve; }) });
+  type("first");
+  await submit();
+  mock.feedback.mockReturnValue("processing");
+  render();
+  expect(host.textContent).toContain("workbench-composer.processing");
+  await click("workbench-composer.replies");
+  expect(host.querySelector('[role="dialog"]')?.textContent).toContain("alpha/desktop/chat");
+  await act(async () => { finish(true); });
+  expect(mock.feedback).toHaveBeenLastCalledWith("desktop", "chat", "sent-once");
+  await click("Close");
+  mock.feedback.mockReturnValue("");
+  type("draft follow-up");
+  await click("workbench-composer.accepted");
+  expect(host.querySelector('[role="dialog"]')?.textContent).toContain("alpha/desktop/chat");
+  expect(input().value).toBe("draft follow-up");
+  expect(mock.queue).toHaveBeenCalledTimes(1);
+});
+
+it("starts a separate topic only on send, pins follow-ups and restores the main draft on return", async () => {
+  mock.start.mockResolvedValueOnce({ session: { machine_id: "other", session_id: "independent" } });
+  type("main draft");
+  await click("workbench-composer.new_topic");
+  expect(mock.start).not.toHaveBeenCalled();
+  expect(input().value).toBe("");
+  type("new topic draft");
+  await click("workbench-composer.return_main");
+  expect(input().value).toBe("main draft");
+  await click("workbench-composer.resume");
+  expect(input().value).toBe("new topic draft");
+  expect(mock.start).not.toHaveBeenCalled();
+  await submit();
+  expect(mock.start).toHaveBeenCalledWith({ prompt: "new topic draft" }, { "X-Persona-Manager": "alpha" }, "operation", expect.anything());
+  await click("workbench-composer.replies");
+  expect(host.querySelector('[role="dialog"]')?.textContent).toContain("alpha/other/independent");
+  await click("Close");
+  type("follow up");
+  await submit();
+  expect(mock.queue).toHaveBeenLastCalledWith("other", "independent", { text: "follow up" }, expect.anything());
+  await click("workbench-composer.return_main");
+  expect(input().value).toBe("main draft");
+  await submit();
+  expect(mock.queue).toHaveBeenLastCalledWith("desktop", "chat", { text: "main draft" }, expect.anything());
+  expect(mock.start).toHaveBeenCalledTimes(1);
+});
+
+it("inspects a failed send without dispatching again or losing its error", async () => {
+  mock.queue.mockReturnValueOnce({ id: "client-1", sent: Promise.resolve(false) });
+  mock.entry.mockReturnValueOnce({ state: "failed" });
+  type("please check");
+  await submit();
+  await click("workbench-composer.inspect");
+  expect(host.querySelector('[role="dialog"]')?.textContent).toContain("alpha/desktop/chat");
+  await click("Close");
+  expect(host.querySelector('[role="alert"]')?.textContent).toBe("offline");
+  expect(input().value).toBe("please check");
+  expect(mock.retry).not.toHaveBeenCalled();
 });

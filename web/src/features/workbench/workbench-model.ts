@@ -1,8 +1,8 @@
 import type { TaskSummary } from "../tasks/types";
 import { taskCompositeKey } from "../tasks/cache";
 
-export type View = "needs_you" | "active" | "closed" | "monitors";
-export type ListView = Exclude<View, "monitors">;
+export type View = "needs_you" | "active" | "closed" | "contexts" | "monitors";
+export type ListView = Exclude<View, "monitors" | "contexts">;
 
 export function keyFor(task: Pick<TaskSummary, "id" | "manager">) {
   return taskCompositeKey(task.manager, task.id);

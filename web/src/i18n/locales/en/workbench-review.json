@@ -1,0 +1,15 @@
+{
+  "delivery": "Deliverables",
+  "empty": "No delivery summary yet.",
+  "reviewing": "Persona is reviewing the work. No action is needed from you yet.",
+  "detail": "Review is unavailable here. Open the task to check its status.",
+  "scope": "Select the items to rework. Other items won’t pass automatically.",
+  "returned": "Rework requested.",
+  "passed": "You accepted the whole task.",
+  "confirm": "Confirm acceptance",
+  "confirm_hint": "Accepting closes the entire task. Check all criteria and deliverables first.",
+  "send": "Request rework",
+  "stale": "The review or delivery changed. Open the task to check it again.",
+  "failed": "Couldn't submit your review. Your input is still here. Check it and retry.",
+  "unknown": "Submission is unconfirmed. Open the task to check before sending again."
+}

@@ -12,5 +12,15 @@
   "changed": "The task changed. Refresh to check it.",
   "back": "Open Tasks",
   "later": "Skip for now",
-  "context": "Background and notes"
+  "context": "Background and notes",
+  "contexts": "Sessions",
+  "choose_manager": "Switch assistants to view these sessions.",
+  "find": "Find a session or linked task",
+  "computer": "All computers",
+  "offline": "Offline",
+  "original": "Open session",
+  "related": "Task · {title}",
+  "partial": "Only the sessions loaded so far are shown.",
+  "read_failed": "Sessions could not be refreshed.",
+  "inventory": "Visible sessions · {count}. Viewing never starts new work."
 }

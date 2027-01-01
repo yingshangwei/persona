@@ -14,6 +14,8 @@ import {
 } from "../tasks";
 import { WorkbenchComposer } from "./WorkbenchComposer";
 import { WorkbenchAnswer } from "./WorkbenchAnswer";
+import { WorkbenchReview } from "./WorkbenchReview";
+import { WorkbenchContexts } from "./WorkbenchContexts";
 import { WorkbenchMonitors } from "./WorkbenchMonitors";
 import { appendRows, keyFor, nextKey, type ListView, type View } from "./workbench-model";
 
@@ -50,16 +52,16 @@ function Workspace(ctx: Context) {
   const [view, setView] = useState<View>("needs_you");
   return (
     <>
-      <nav className="flex shrink-0 gap-1 overflow-x-auto border-b border-line bg-surface px-3 py-2" aria-label={t("workbench.title")}>
-        {(["needs_you", "active", "closed", "monitors"] as const).map(value =>
+      <nav className="flex shrink-0 gap-1 overflow-x-auto border-b border-line bg-surface px-2 py-2" aria-label={t("workbench.title")}>
+        {(["needs_you", "active", "contexts", "monitors", "closed"] as const).map(value =>
           <button type="button" key={value} aria-pressed={value === view} onClick={() => setView(value)}
-            className={cx("touch-hit whitespace-nowrap rounded-control px-3 py-2 text-meta font-medium",
+            className={cx("touch-hit whitespace-nowrap rounded-control px-2 py-2 text-meta sm:px-3 font-medium",
               view === value ? "bg-accent-tint text-accent-ink" : "text-ink-2 hover:bg-hover")}>
             {t(`workbench.${value}`)}
           </button>
         )}
       </nav>
-      {view === "monitors" ? <WorkbenchMonitors manager={ctx.manager} /> :
+      {view === "contexts" ? <WorkbenchContexts manager={ctx.manager} /> : view === "monitors" ? <WorkbenchMonitors manager={ctx.manager} /> :
         <WorkList key={view} {...ctx} view={view} />}
     </>
   );
@@ -197,6 +199,8 @@ function WorkItem({ row, owner, onAnswered, onSkip, onRefresh }: {
     return () => controller.abort();
   }, [row, owner, attempt]);
   const task = detail?.task;
+  const review = task?.ask?.outcome !== "decide" && (task?.phase === "pending_review" ||
+    task?.supervision?.state === "pending_review" || task?.supervision?.state === "user_check");
   const summary = detail?.recap?.summary || detail?.rounds?.find(r => r.summary)?.summary || task?.notes;
   const wait = taskWaitWords((task ?? row).wait);
   return (
@@ -215,7 +219,9 @@ function WorkItem({ row, owner, onAnswered, onSkip, onRefresh }: {
               <summary className="cursor-pointer">{t("workbench.context")}</summary>
               <p className="mt-2 whitespace-pre-wrap text-ink-2">{summary}</p>
             </details>}
-            <WorkbenchAnswer task={task} canWrite={capability.canWrite} openDetail={open} onAnswered={onAnswered} />
+            {review && detail
+              ? <WorkbenchReview detail={detail} canWrite={capability.canWrite} openDetail={open} onAnswered={onAnswered} />
+              : <WorkbenchAnswer task={task} canWrite={capability.canWrite} openDetail={open} onAnswered={onAnswered} />}
           </>}
         {onSkip && <div className="mt-4 flex justify-end border-t border-line pt-3">
           <Button size="sm" onClick={onSkip}>{t("workbench.later")}</Button></div>}

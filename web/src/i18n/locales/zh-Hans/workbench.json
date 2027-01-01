@@ -12,5 +12,15 @@
   "changed": "任务已变更，请刷新核对。",
   "back": "打开原任务页",
   "later": "稍后处理",
-  "context": "查看背景与记录"
+  "context": "查看背景与记录",
+  "contexts": "会话",
+  "choose_manager": "请切换到对应助手查看会话。",
+  "find": "查会话或关联任务",
+  "computer": "全部机器",
+  "offline": "离线",
+  "original": "原会话",
+  "related": "关联任务 · {title}",
+  "partial": "只显示已加载的会话。",
+  "read_failed": "会话刷新失败，记录可能不完整。",
+  "inventory": "可见会话 {count} 个。打开会话不会自动派活。"
 }

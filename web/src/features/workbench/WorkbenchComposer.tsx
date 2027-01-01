@@ -24,7 +24,7 @@ type Draft = {
   target?: Target;
   busy?: "opening" | "sending";
   error?: string;
-  accepted?: boolean;
+  accepted?: { id?: string };
   retry?: { text: string; id: string };
   start?: { text: string; retry: StartRetry };
 };
@@ -39,9 +39,14 @@ export function WorkbenchComposer({ manager }: { manager?: string }) {
 function Composer({ manager, owner }: { manager: string; owner: string }) {
   // A task selection is deliberately absent. Each assistant owns its draft, pinned chat and receipt.
   const [drafts, setDrafts] = useState(new Map<string, Draft>());
-  const draft = drafts.get(manager) ?? empty;
+  const [topics, setTopics] = useState(new Set<string>());
+  const topic = topics.has(manager);
+  const topicKey = JSON.stringify([manager, true]);
+  const key = JSON.stringify([manager, topic]);
+  const draft = drafts.get(key) ?? empty;
+  const resumeTopic = Boolean(drafts.get(topicKey)?.text || drafts.get(topicKey)?.retry || drafts.get(topicKey)?.start);
   function patch(changes: Partial<Draft>) {
-    setDrafts((prev) => new Map(prev).set(manager, { ...(prev.get(manager) ?? empty), ...changes }));
+    setDrafts((prev) => new Map(prev).set(key, { ...(prev.get(key) ?? empty), ...changes }));
   }
   const [dialog, setDialog] = useState<(Target & { manager: string })>();
   const box = useRef<HTMLTextAreaElement>(null);
@@ -49,7 +54,7 @@ function Composer({ manager, owner }: { manager: string; owner: string }) {
   const pending = useRef(new Set<string>());
   const ime = useComposition();
   const shortcut = useBindings()["focus-input"];
-  const feedback = useMessageFeedback(draft.target?.mid ?? "", draft.target?.sid ?? "", draft.retry?.id ?? "");
+  const feedback = useMessageFeedback(draft.target?.mid ?? "", draft.target?.sid ?? "", draft.retry?.id ?? draft.accepted?.id ?? "");
 
   useLayoutEffect(() => {
     const request = new AbortController();
@@ -70,20 +75,44 @@ function Composer({ manager, owner }: { manager: string; owner: string }) {
     return () => window.removeEventListener("keydown", focus);
   }, [shortcut, dialog]);
 
+  function switchTopic() {
+    if (pending.current.has(manager)) return;
+    // Selecting a destination never starts or clears a conversation on the server.
+    if (!topic && !resumeTopic) setDrafts((prev) => new Map(prev).set(topicKey, empty));
+    setTopics((prev) => {
+      const next = new Set(prev);
+      if (topic) next.delete(manager);
+      else next.add(manager);
+      return next;
+    });
+    box.current?.focus();
+  }
+
+  function view(target: Target) {
+    if (credentialOwner() !== owner || active.current?.signal.aborted) return;
+    adoptConversation(manager, target.sid, target.mid);
+    setDialog({ ...target, manager });
+  }
+
   async function run(action: "opening" | "sending") {
+    if (action === "opening" && draft.target) {
+      view(draft.target);
+      return;
+    }
     const text = draft.text.trim();
     const signal = active.current?.signal;
     if (!signal || signal.aborted || pending.current.has(manager) || (action === "sending" && !text)) return;
     const current = () => !signal.aborted && credentialOwner() === owner;
     if (!current()) return;
     pending.current.add(manager);
-    patch({ busy: action, error: undefined, accepted: false });
+    patch({ busy: action, error: undefined, accepted: undefined });
     const headers = stampedHeaders(manager);
     try {
       const resume = action === "sending" && draft.start?.text === text && draft.start.retry.current;
       let target = resume ? undefined : draft.target;
+      let messageId: string | undefined;
       // A lost first-turn receipt must use its original start operation, even if the new chat now exists.
-      if (!target && !resume) {
+      if (!target && !resume && !topic) {
         const info = await api<AssistantInfo>("/assistant", { headers, signal, skipManagerSelection: true });
         if (!current()) return;
         if (info.manager && info.manager !== manager) throw new Error(t("workbench-composer.changed"));
@@ -96,14 +125,14 @@ function Composer({ manager, owner }: { manager: string; owner: string }) {
       }
       if (action === "opening") {
         if (!target) throw new Error(t("workbench-composer.empty"));
-        adoptConversation(manager, target.sid, target.mid);
-        setDialog({ ...target, manager });
+        view(target);
         return;
       }
       if (!target) {
         const start = draft.start?.retry ?? { current: null };
         patch({ start: { text, retry: start } });
-        const { session } = await startConversation({ prompt: text, main: true }, headers, uuid(), start);
+        const request = topic ? { prompt: text } : { prompt: text, main: true };
+        const { session } = await startConversation(request, headers, uuid(), start);
         if (credentialOwner() !== owner) return;
         target = { mid: session.machine_id, sid: session.session_id };
         adoptConversation(manager, target.sid, target.mid);
@@ -113,10 +142,11 @@ function Composer({ manager, owner }: { manager: string; owner: string }) {
         const { mid, sid } = target;
         adoptConversation(manager, sid, mid);
         const retry = draft.retry?.text === text ? draft.retry : undefined;
-        const key = outboxKey(mid, sid);
+        const outbox = outboxKey(mid, sid);
         const attempt = retry ? retryOutboxEntry(mid, sid, retry.id) : queueToSession(mid, sid, { text }, {
-          launcher: pickedLauncher(key), model: pickedModel(key),
+          launcher: pickedLauncher(outbox), model: pickedModel(outbox),
         });
+        messageId = attempt.id;
         patch({ retry: { text, id: attempt.id } });
         const delivered = await attempt.sent;
         // Retiring a send on a manager switch can also settle its promise. Only the outbox can confirm it then.
@@ -128,7 +158,7 @@ function Composer({ manager, owner }: { manager: string; owner: string }) {
           }
         }
       }
-      patch({ target, text: "", accepted: true, start: undefined, retry: undefined });
+      patch({ target, text: "", accepted: { id: messageId }, start: undefined, retry: undefined });
     } catch (e) {
       if (current()) patch({ error: errorText(e) });
     } finally {
@@ -137,9 +167,13 @@ function Composer({ manager, owner }: { manager: string; owner: string }) {
     }
   }
 
+  const chatTitle = topic ? t("workbench-composer.topic") : t("workbench-composer.open");
   const status = draft.busy === "opening" ? t("workbench-composer.opening") :
-    draft.busy === "sending" ? (feedback === "processing" ? t("workbench-composer.processing") : t("workbench-composer.sending")) :
+    feedback === "unknown" && draft.busy ? t("workbench-composer.check") :
+    feedback === "processing" && (draft.busy || draft.accepted) ? t("workbench-composer.processing") :
+    draft.busy === "sending" ? t("workbench-composer.sending") :
     draft.accepted ? t("workbench-composer.accepted") : "";
+  const showReceipt = draft.target && (draft.accepted || draft.error || draft.busy === "sending");
   return (
     <div className="min-w-0 flex-1">
       <div className="flex min-w-0 items-center gap-2">
@@ -151,10 +185,11 @@ function Composer({ manager, owner }: { manager: string; owner: string }) {
           <span className="shrink-0 text-accent-ink" aria-hidden><Icon name="sparkles" size={16} /></span>
           <textarea
             {...ime.handlers} onBlur={ime.onBlur} key={manager} id="workbench-global-input" ref={box} rows={1} value={draft.text} readOnly={!!draft.busy}
-            aria-label={t("workbench-composer.label")} placeholder={t("workbench-composer.placeholder")}
+            aria-label={topic ? chatTitle : t("workbench-composer.label")}
+            placeholder={topic ? (draft.target ? t("workbench-composer.follow_up") : t("workbench-composer.topic_prompt")) : t("workbench-composer.placeholder")}
             aria-keyshortcuts={shortcut ? ariaKeyshortcuts(shortcut) : undefined}
             className="max-h-[6lh] min-w-0 flex-1 resize-none overflow-y-auto bg-transparent text-sm leading-5 text-ink outline-none [field-sizing:content] placeholder:text-ink-3"
-            onChange={(e) => patch({ text: e.target.value, accepted: false, error: undefined })}
+            onChange={(e) => patch({ text: e.target.value, error: undefined })}
             onKeyDown={(e) => {
               if (ime.busy(e.nativeEvent) || !enterSends(e, hasFinePointer())) return;
               e.preventDefault();
@@ -162,19 +197,40 @@ function Composer({ manager, owner }: { manager: string; owner: string }) {
             }}
           />
           {!draft.text && shortcut && <kbd aria-hidden className="hidden shrink-0 rounded-chip border border-line px-1.5 py-0.5 font-sans text-label text-ink-3 md:inline">{formatChord(shortcut)}</kbd>}
-          <button type="submit" disabled={!!draft.busy || !draft.text.trim()} aria-label={t("workbench-composer.send")}
+          <button type="submit" disabled={!!draft.busy || !draft.text.trim()} aria-label={topic ? t("workbench-composer.send_topic") : t("workbench-composer.send")}
             className="touch-hit flex size-7 shrink-0 items-center justify-center rounded-full bg-ink text-surface disabled:opacity-40">
             {draft.busy === "sending" ? <Spinner /> : <Icon name="arrowUp" size={16} />}
           </button>
         </form>
-        <IconButton icon="chat" size={36} iconSize={17} label={t("workbench-composer.open")} disabled={!!draft.busy} onClick={() => void run("opening")} />
+        <IconButton icon="chat" size={36} iconSize={17} label={chatTitle}
+          disabled={!draft.target && (topic || !!draft.busy)} onClick={() => void run("opening")} />
+        {!topic && <IconButton icon={resumeTopic ? "pencil" : "plus"} size={36} iconSize={17}
+          label={resumeTopic ? t("workbench-composer.resume") : t("workbench-composer.new_topic")}
+          disabled={!!draft.busy} onClick={switchTopic} />}
       </div>
-      {draft.error ? <div role="alert" className="mt-1 break-words text-label text-red">{draft.error}</div> :
-        <div role="status" className="text-label text-ink-2 empty:hidden">{status}</div>}
-      <Dialog open={!!dialog} onClose={() => setDialog(undefined)} closeOnBack title={t("workbench-composer.open")} width={960}>
+      {draft.error && <div role="alert" className="mt-1 break-words text-label text-red">{draft.error}</div>}
+      <div className="flex flex-wrap items-center gap-x-1 text-label text-ink-2">
+        {topic && <button type="button" onClick={switchTopic} disabled={!!draft.busy}
+          className="mt-1 inline-flex min-h-7 items-center gap-1 rounded-control px-2 text-accent-ink hover:bg-hover disabled:opacity-50">
+          <Icon name="arrowLeft" size={13} />{t("workbench-composer.return_main")}
+        </button>}
+        <div role="status" className="min-w-0 empty:hidden">
+          {showReceipt ? (
+            <button type="button" aria-haspopup="dialog" data-testid="workbench-receipt" onClick={() => void run("opening")}
+              className="mt-1 flex min-h-7 max-w-full flex-wrap items-center gap-x-2 rounded-control px-2 text-left hover:bg-hover focus-visible:outline-accent">
+              {status && <span>{status}</span>}
+              <span className="inline-flex items-center gap-1 font-medium text-accent-ink">
+                {draft.error ? t("workbench-composer.inspect") : t("workbench-composer.replies")}
+                <Icon name="chevronRight" size={13} />
+              </span>
+            </button>
+          ) : status}
+        </div>
+      </div>
+      <Dialog open={!!dialog && dialog.manager === manager} onClose={() => setDialog(undefined)} closeOnBack title={chatTitle} width={960}>
         {dialog && <div className="flex h-[min(65dvh,640px)] min-h-0 flex-col">
           <Suspense fallback={<Spinner />}>
-            <Chat mid={dialog.mid} sid={dialog.sid} assistant assistantManager={dialog.manager} embedded />
+            <Chat key={JSON.stringify([dialog.manager, dialog.mid, dialog.sid])} mid={dialog.mid} sid={dialog.sid} assistant assistantManager={dialog.manager} embedded />
           </Suspense>
         </div>}
       </Dialog>
