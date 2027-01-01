@@ -13,6 +13,27 @@ function named(message: string, name: string) {
     message.startsWith("@" + name + "、") || message.startsWith(name + ":") || message.startsWith("【" + name + "】"));
 }
 
+// Match a project name in a sentence without matching longer product names, URLs
+// or email addresses. Multiple plausible projects go to the existing chooser.
+function mentionsProject(message: string, row: Direction) {
+  const name = fold(row.name);
+  if (row.external || row.secretary || !name || name.length < 3) return false;
+  const words = message.replace(/(?:https?:\/\/|www\.)\S+|[a-z0-9_.+-]+@\S+/gi, " ");
+  // Plain English nouns may also name a project. Require project context,
+  // a leading topic, or a mixed-script instruction before implicit routing.
+  if (!/[\p{Script=Han}\p{Script=Katakana}\p{Script=Hiragana}]/u.test(words) &&
+      !words.startsWith(name + " ") && !/\b(project|task|workspace|team)\b/.test(words)) return false;
+  const prefix = name.split(" ")[0];
+  const match = (term: string) => {
+    const parts = words.split(term);
+    const boundary = /[a-z0-9_-]/;
+    return parts.some((part, i) => i > 0 &&
+      !(boundary.test(term[0]) && boundary.test(parts[i-1].slice(-1))) &&
+      !(boundary.test(term.slice(-1)) && boundary.test(part.charAt(0))));
+  };
+  return match(name) || (prefix !== name && /^[a-z][a-z0-9]{2,}$/.test(prefix) && match(prefix));
+}
+
 function addresses(message: string, ids: ReadonlySet<string>, direction: Direction) {
   if (named(message, fold(direction.name))) return true;
   return direction.tasks?.some(({ id, title }) => {
@@ -63,6 +84,14 @@ export function composerRoute(
   const unavailable = { choices: [] };
   if (!tree) return current?.direction || explicit ? unavailable : {};
   const matches = tree.directions.filter((row) => addresses(message, ids, row));
+  // A standalone task has no supervisor. Use a single unambiguous project
+  // reference from the task itself to find its lead without moving ownership.
+  const home = matches.find(row => row.secretary);
+  const context = home?.tasks?.filter(task => ids.has(task.id) || message.includes(fold(task.title)));
+  const textWithContext = [message, ...(context ?? []).map(task => fold(task.title))].join(" ");
+  const projects = tree.directions.filter(row => mentionsProject(textWithContext, row));
+  if (home && projects.length) matches.splice(matches.indexOf(home), 1);
+  for (const project of projects) if (!matches.includes(project)) matches.push(project);
   if (!matches.length) {
     if (explicit) return unavailable;
     if (!current?.direction) return {};
@@ -79,7 +108,7 @@ export function composerRoute(
   }
   const missingAddress = /^[@【]/.test(message) && !matches.some((row) => named(message, fold(row.name)));
   const missingTask = [...ids].some((id) => /^todo_/i.test(id) &&
-    !matches.some((row) => row.tasks?.some((task) => task.id === id)));
+    !context?.some(task => task.id === id) && !matches.some((row) => row.tasks?.some((task) => task.id === id)));
   const targets = matches.flatMap((row) => destination(row, tree, info, manager) ?? []);
   // Never offer indistinguishable labels, or silently replace a pinned chat.
   const choices = targets.filter((a) => targets.filter((b) => fold(b.direction!) === fold(a.direction!)).length === 1);

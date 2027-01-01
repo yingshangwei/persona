@@ -65,12 +65,9 @@ def native(task, runs, prev, now, grace, threshold):
     end = timestamp(task.get("until"))
     if end is not None and end <= now:
         return None
-    # Merge a summary and its history by run time. Re-reading a snapshot
-    # cannot create a second failed run. An old server's "ok" may be a receipt.
-    seen = {}
-    last = timestamp(task.get("last_phase_at") or task.get("last_run"))
-    if last:
-        seen[last] = task.get("last_phase") or task.get("last_status")
+    # The task summary uses the dispatch timestamp. History uses a later
+    # observation and has unique run IDs. Never count both as separate attempts.
+    history = []
     for run in runs:
         at = timestamp(run.get("at"))
         if not at:
@@ -80,25 +77,36 @@ def native(task, runs, prev, now, grace, threshold):
             phase = "unconfirmed"
         if run.get("owner_skipped") or run.get("condition_skipped") or run.get("ended"):
             phase = "skipped"
-        if at not in seen or run.get("delivery_unknown") or not task.get("last_phase"):
-            seen[at] = phase
-    latest = max(seen, default=0)
-    phase = seen.get(latest)
-    successes = [at for at, status in seen.items() if status == "succeeded"]
-    success = max(successes + [prev.get("success", 0)])
+        history.append((at, phase))
+    history.sort(key=lambda item: item[0], reverse=True)
+    last = timestamp(task.get("last_phase_at")) or timestamp(task.get("last_run")) or 0
+    summary = task.get("last_phase") or task.get("last_status")
+    latest, phase = history[0] if history else (last, summary)
+    if last > latest:
+        # A newer summary can suppress stale alerts while history catches up.
+        latest, phase = last, summary
     failures = 0
-    for at in sorted(seen, reverse=True):
-        if seen[at] != "failed":
-            break
-        failures += 1
-    if failures and prev.get("failures") and latest >= prev.get("last", 0):
-        if not any(at > prev["last"] and seen[at] != "failed" for at in seen):
-            failures = max(failures, prev["failures"] + sum(at > prev["last"] for at in seen))
+    if phase == "failed":
+        if history:
+            for _, outcome in history:
+                if outcome != "failed":
+                    break
+                failures += 1
+            failures = max(failures, 1)
+        elif latest:
+            failures = max(1, prev.get("failures", 0) + int(latest > prev.get("last", 0)))
+    successes = [at for at, outcome in history if outcome == "succeeded"]
+    if phase == "succeeded":
+        successes.append(latest)
+    success = max(successes + [prev.get("success", 0)])
     due = timestamp(task.get("next_run")) or timestamp(task.get("at"))
     result = {"last": latest, "success": success, "failures": failures, "due": due}
     # The schedule can advance before the dashboard is read. Keep a previously
     # observed occurrence until there is evidence, without replaying it.
     prior = prev.get("due")
+    armed = timestamp(task.get("armed_at"))
+    if armed and prior and prior < armed:
+        prior = None
     expected = min((x for x in (prior, due) if x and x > latest), default=None)
     skip = timestamp(task.get("skip_next_at"))
     if expected and expected == skip:
@@ -112,8 +120,10 @@ def native(task, runs, prev, now, grace, threshold):
         result["issue"] = "consecutive_failures"
     elif expected and expected + grace < now and phase not in ("accepted", "running", "unconfirmed"):
         result.update(issue="possible_miss", due=expected)
-    elif prev.get("issue") in ("possible_miss", "consecutive_failures") and success <= prev.get("success", 0):
-        result["issue"] = prev["issue"]
+    elif prev.get("issue") in ("possible_miss", "consecutive_failures"):
+        # A late historical success from before the incident cannot resolve it.
+        if success < prev.get("last", 0) or success <= prev.get("success", 0):
+            result["issue"] = prev["issue"]
     return result
 
 

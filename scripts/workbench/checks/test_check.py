@@ -48,6 +48,36 @@ class ChecksTest(unittest.TestCase):
         self.assertEqual(self.inspect("tasks")["events"][0]["event"], "recovered")
         self.assertFalse(self.inspect("tasks")["events"])
 
+    def test_history_corrects_double_count_without_dropping_real_attempts(self):
+        task = dict(id="report", enabled=True, last_phase="failed", last_run="2026-06-01T01:00:00.000001Z")
+        self.write("tasks", {"tasks": [task]})
+        records = [dict(id="a", ref_id="report", at="2026-06-01T01:00:00.000990Z", phase="failed")]
+        self.write("runs", {"runs": records})
+        self.assertEqual(self.inspect("tasks", "runs")["issues"], {})
+        records.append(dict(id="b", ref_id="report", at=records[0]["at"], phase="failed"))
+        self.write("runs", {"runs": records})
+        self.assertEqual(self.inspect("tasks", "runs")["issues"]["tasks/report"], "consecutive_failures")
+        state = json.loads(self.state.read_text())
+        state["tasks/report"]["failures"] = 21
+        self.write("state", state)
+        self.assertFalse(self.inspect("tasks", "runs")["events"])
+        self.assertEqual(json.loads(self.state.read_text())["tasks/report"]["failures"], 2)
+
+    def test_older_success_does_not_clear_newer_incident(self):
+        self.write("tasks", {"tasks": [dict(id="report", enabled=True)]})
+        failed = dict(id="bad", ref_id="report", at=at(-120), phase="failed")
+        older = dict(id="old", ref_id="report", at=at(-240), phase="failed")
+        self.write("runs", {"runs": [failed, older]})
+        self.assertTrue(self.inspect("tasks", "runs")["events"])
+        self.write("runs", {"runs": [failed, dict(older, phase="succeeded")]})
+        self.assertFalse(self.inspect("tasks", "runs")["events"])
+        self.assertIn("tasks/report", self.inspect("tasks", "runs")["issues"])
+
+    def test_rule_change_cancels_previous_expectation(self):
+        self.write("state", {"tasks/report": {"due": time.time() - 500}})
+        self.write("tasks", {"tasks": [dict(id="report", enabled=True, armed_at=at(-60), next_run=at(500))]})
+        self.assertFalse(self.inspect("tasks")["issues"])
+
     def test_native_history_with_uncertain_delivery(self):
         self.write("tasks", {"tasks": [{"id": "check", "enabled": True}]})
         rows = [dict(id=str(i), ref_id="check", at=at(-i * 100), status="failed") for i in (1, 2)]

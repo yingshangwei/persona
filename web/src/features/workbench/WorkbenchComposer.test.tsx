@@ -457,3 +457,27 @@ it("requires an explicit destination if the main conversation moved", async () =
   await act(async () => mainAction.click());
   expect(mock.queue.mock.calls[1].slice(0,2)).toEqual(["other","next"]);
 });
+
+it("routes a project named within a sentence without matching a longer word or a URL", async () => {
+  directory(directions, [atlas]);
+  type("请核对 Atlas 的进度");
+  await submit();
+  expect(mock.queue.mock.calls[0].slice(0,2)).toEqual(["remote","dir-1"]);
+  await click("workbench-composer.return_main");
+  type("Read the Atlassian notes at https://example.org/atlas");
+  await submit();
+  expect(mock.queue.mock.calls[1].slice(0,2)).toEqual(["desktop","chat"]);
+});
+it("offers multiple named projects instead of arbitrarily choosing one", async () => {
+  directory(twins,[atlas, other]);
+  type("对比 Atlas 和 Paper 的进度");
+  await submit();
+  expect(mock.queue).not.toHaveBeenCalled();
+  expect(input().readOnly).toBe(true);
+});
+it("routes a standalone task by the unique project in its title",async () => {
+  directory(directions,[atlas,{id:"chat",name:"",secretary:true,tasks:[{id:"todo_73",title:"Atlas estimates"}]}]);
+  type("check task todo_73");
+  await submit();
+  expect(mock.queue.mock.calls[0].slice(0,2)).toEqual(["remote","dir-1"]);
+});

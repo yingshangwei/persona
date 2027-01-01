@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { Fragment, lazy, Suspense, useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { t } from "../../i18n";
 import { credentialOwner, errorText, subscribeCredentialOwner } from "../../lib/api";
 import { defaultKnown, messageManager, sameManager, useShownManager } from "../../lib/manager-choice";
@@ -18,6 +18,8 @@ import { captureFor } from "./capture";
 import { WorkbenchComposer } from "./WorkbenchComposer";
 import { WorkbenchAnswer } from "./WorkbenchAnswer";
 import { WorkbenchReview } from "./WorkbenchReview";
+import { RequestLink, useWorkbenchRequests } from "./WorkbenchRequests";
+import { WorkbenchThread } from "./WorkbenchThread";
 import { WorkbenchContexts } from "./WorkbenchContexts";
 import { WorkbenchMonitors } from "./WorkbenchMonitors";
 import { appendRows, keyFor, nextKey, type ListView, type View } from "./workbench-model";
@@ -63,7 +65,7 @@ export function Workbench({ manager, onToggleSidebar }: Props) {
         </div>
         <button type="button" className="wb-secondary wb-original"
           onClick={() => navigate({ name: "tasks", manager: target })}>
-          <Icon name="list" size={16} />{t("workbench.original")}
+          <Icon name="list" size={16} />{t("workbench.tasks_home")}
         </button>
       </header>
       {target ? <Workspace key={JSON.stringify([owner, target])} owner={owner} manager={target} /> : <Spinner />}
@@ -150,6 +152,8 @@ function WorkList({ owner, manager, view }: Context & { view: ListView }) {
   }, [load, manager]);
 
   const rows = list?.rows ?? [];
+  const requests = useWorkbenchRequests(manager, rows, view === "needs_you");
+  const hasSessions = requests.standalone.length > 0;
   const selected = rows.find(row => keyFor(row) === focus);
   const next = focus && nextKey(rows, focus);
   const pick = (row: TaskSummary) => {
@@ -172,9 +176,14 @@ function WorkList({ owner, manager, view }: Context & { view: ListView }) {
           <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-3">
             {error && <p role="alert" className="break-words p-2 text-label text-red">{error}</p>}
             {busy && !list && <Spinner />}
-            {list && !rows.length && !error && <p className="p-3 text-meta text-ink-2">{t("workbench.empty")}</p>}
+            {hasSessions && <section className="mb-2 border-b border-line pb-2">
+              <h3 className="px-3 py-1 text-label font-medium text-ink-2">{t("workbench.session_requests")}</h3>
+              {requests.standalone.map(item => <RequestLink key={item.key} card={item.card} />)}
+            </section>}
+            {list && !rows.length && !hasSessions && !error && <p className="p-3 text-meta text-ink-2">{t("workbench.empty")}</p>}
             {rows.map(row =>
-              <button type="button" key={keyFor(row)} onClick={() => pick(row)}
+              <Fragment key={keyFor(row)}>
+              <button type="button" onClick={() => pick(row)}
                 className="mb-1 flex w-full items-start gap-3 rounded-card px-3 py-4 text-start hover:bg-hover"
                 aria-current={row === selected && !narrow ? "true" : undefined}>
                 <span className="wb-icon wb-secondary rounded-control bg-inset">
@@ -186,15 +195,17 @@ function WorkList({ owner, manager, view }: Context & { view: ListView }) {
                     ? t("workbench.decision") : taskStatusLabel(row)}{row.updated_at && " · " + ago(row.updated_at)}</span>
                 </span>
                 {selected === row && !narrow && <span className="wb-highlight mt-2"><Icon name="chevronRight" size={15} /></span>}
-              </button>)}
+              </button>
+              {requests.attached.get(row.id)?.map(item => <RequestLink compact key={item.key} card={item.card} />)}
+              </Fragment>)}
             {list?.next && <Button disabled={busy} onClick={() => void load(list)}>{t("workbench.more")}</Button>}
           </div>
         </div>
       )}
       {!narrow && list && !rows.length && !error && <div className="m-auto space-y-2 text-center">
-        <span className="wb-highlight inline-flex rounded-full bg-inset p-3"><Icon name="check" size={24}/></span>
-        <p className="text-base font-semibold">{t(view === "needs_you" ? "workbench.caught_up" : "workbench.empty")}</p>
-        <p className="text-meta text-ink-2">{t("workbench.new_hint")}</p>
+        <span className="wb-highlight inline-flex rounded-full bg-inset p-3"><Icon name={hasSessions ? "hand" : "check"} size={24}/></span>
+        <p className="text-base font-semibold">{hasSessions ? t("workbench.session_requests") : t(view === "needs_you" ? "workbench.caught_up" : "workbench.empty")}</p>
+        <p className="text-meta text-ink-2">{t(hasSessions ? "workbench.open_request" : "workbench.new_hint")}</p>
       </div>}
       {selected && (!narrow || opened) && (
         <div key={keyFor(selected)} className="min-w-0 flex-1 overflow-y-auto">
@@ -268,6 +279,7 @@ function WorkItem({ row, owner, onAnswered, onSkip, onRefresh }: {
         {error ? <div role="alert"><p className="mb-3 text-meta text-red">{error}</p>
           <Button onClick={() => setAttempt(x => x + 1)}>{t("tasks-core.refresh")}</Button></div> :
           !task ? <Spinner /> : <>
+            <WorkbenchThread links={detail?.links} />
             {wait && <p className="mb-3 whitespace-pre-wrap text-meta text-ink-2">{wait}</p>}
             {review && task.supervision?.state === "user_check" && <h3 className="wb-heading mb-3">{t("workbench.verify")}</h3>}
             {review && detail
