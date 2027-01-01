@@ -6,6 +6,7 @@ import { t } from "../i18n";
 import { foldRows } from "../lib/folded-rows";
 import { resolveTab } from "../lib/herdr-tree";
 import { useInboxBadge } from "../lib/inbox";
+import { useWorkbenchBadge } from "../lib/workbench-badge";
 import { useMessagesHome } from "../lib/messages-home";
 import { agentKey } from "../lib/pins";
 import { enabledNavItems, useModuleStates } from "../core/module-host";
@@ -156,6 +157,8 @@ export function useNavPages() {
   const reviewsUnread = useReviewsUnread();
   const reviewsBadgeTitle = reviewsUnread ? t("review-sharing.unread_badge_title", { count: reviewsUnread }) : undefined;
   const split = useTodosSplit();
+  const workbenchCount = useWorkbenchBadge(split ? slotManager || shown : undefined);
+  const workbenchHint = workbenchCount ? t("workbench.remaining", {count:workbenchCount}) : undefined;
 
   const main = assistant?.main ? assistant.conversations.find((c) => c.session_id === assistant.main) : undefined;
   const page: Record<(typeof NAV_PAGES)[number], NavPage | false> = {
@@ -168,7 +171,8 @@ export function useNavPages() {
     "workspace-board": boardOn && { k: "workspace-board", to: { name: "workspace-board" }, icon: "layers", label: t("sidebar.nav_board"), short: t("sidebar.nav_board_short") },
     todos: todosSupported !== false && !split && { k: "todos", to: { name: "todos" }, icon: "todo", label: t("sidebar.nav_todos"), badge: todosBadge || undefined, badgeTone: "attention", badgeLabel: todosBadgeLabel, title: todosBadgeLabel },
     // The legacy To-do badge counts a different set of items than the Workbench.
-    tasks: split && { k: "tasks", to: taskLanding(slotManager), icon: "target", label: t("sidebar.nav_workbench"), top: true },
+    tasks: split && { k: "tasks", to: taskLanding(slotManager), icon: "target", label: t("sidebar.nav_workbench"), top: true,
+      badge:workbenchCount, badgeTone:"attention", badgeLabel:workbenchHint, title:workbenchHint },
     routines: { k: "routines", to: { name: "routines" }, icon: "clock", label: t("sidebar.nav_routines"), short: t("sidebar.nav_routines_short") },
     kb: { k: "kb", to: { name: "kb" }, icon: "book", label: t("sidebar.nav_kb"), short: t("sidebar.nav_kb_short") },
     machines: { k: "machines", to: { name: "machines" }, icon: "machine", label: t("sidebar.nav_machines"), short: t("sidebar.nav_machines_short"), hint: total ? `${online}/${total}` : undefined, title: total ? t("sidebar.computers_online", { online, total, count: total }) : undefined },

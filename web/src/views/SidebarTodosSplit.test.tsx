@@ -47,9 +47,10 @@ function Table() {
   return null;
 }
 
-async function render(features: string[]) {
+async function render(features: string[], workbenchCount?: number) {
   vi.stubGlobal("fetch", vi.fn((input: RequestInfo | URL) =>
-    json(String(input).endsWith("/api/v1/managers") ? currentRoster() ?? {} : {})));
+    json(String(input).endsWith("/api/v1/managers") ? currentRoster() ?? {} :
+      String(input).includes("/api/v1/tasks?filter=needs_you&limit=1") ? {counts:{needs_you:workbenchCount}} : {})));
   // the modules the hello announces, as the shell reads them (App.tsx)
   connectModuleHub(getState, subscribe, {
     read: (id = shownManager()) => managerOf(currentRoster(), id)?.module_features,
@@ -96,6 +97,15 @@ afterEach(() => {
 });
 
 describe.runIf(withPersonalTodos)("To-dos split into Personal To-dos and Tasks", () => {
+  it("uses the independent Workbench count on the Tasks entry", async () => {
+    await render(["tasks_contracts_v1", "modules", "module.personal-todos"], 13);
+    await act(async () => { await vi.dynamicImportSettled(); });
+    await flush();
+    const {all} = read!;
+    const tasks = all.find(p => p.k === "tasks")!;
+    expect(tasks.badge).toBe(13);
+    expect(tasks.badgeLabel).toBe(t("workbench.remaining",{count:13}));
+  });
   it("opens the workbench from the shared Tasks entry without a legacy To-do count", async () => {
     const { all, pages, more } = await render(["tasks_contracts_v1", "modules", "module.personal-todos"]);
     expect(keys(all)).not.toContain("todos");

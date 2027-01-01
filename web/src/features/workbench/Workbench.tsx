@@ -241,7 +241,8 @@ function WorkList({ owner, manager, view, item }: Context & { view: ListView }) 
                 <span className="min-w-0 flex-1">
                   <span className="line-clamp-2 text-sm font-semibold [overflow-wrap:anywhere]">{row.title}</span>
                   <span className="wb-secondary mt-1 block truncate text-label">{row.phase === "needs_you"
-                    ? t("workbench.decision") : taskStatusLabel(row)}{row.updated_at && " · " + ago(row.updated_at)}</span>
+                    ? t("workbench.decision") : row.phase === "pending_review"
+                      ? t("workbench.filter_reviews") : taskStatusLabel(row)}{row.updated_at && " · " + ago(row.updated_at)}</span>
                 </span>
                 {selected === row && !narrow && <span className="wb-highlight mt-2"><Icon name="chevronRight" size={15} /></span>}
               </button>
@@ -324,7 +325,8 @@ function WorkItem({ row, owner, onAnswered, onSkip, onRefresh }: {
       <div className="wb-sheet p-4 sm:p-6">
         <div className="wb-highlight mb-3 flex items-center gap-2 text-meta font-semibold">
           <Icon name={review ? "checklist" : "inbox"} size={16} />
-          {task?.ask?.outcome === "decide" ? t("workbench.decision") : taskStatusLabel(task ?? row)}
+          {result && task && !task.done_at && !task.cancelled_at ? t(result.kind === "delivery" ? "workbench.filter_reviews":"workbench.filter_decisions")
+            : task?.ask?.outcome === "decide" ? t("workbench.decision") : taskStatusLabel(task ?? row)}
         </div>
         {error ? <div role="alert"><p className="mb-3 text-meta text-red">{error}</p>
           <Button onClick={() => setAttempt(x => x + 1)}>{t("tasks-core.refresh")}</Button></div> :
