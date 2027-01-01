@@ -33,21 +33,25 @@ const (
 	RouteTaskUnsee               = "DELETE /api/v1/tasks/{id}/seen"
 	RouteTaskQuiet               = "PUT /api/v1/tasks/{id}/quiet"
 
-	RouteTaskBindAgent        = "PUT /api/v1/tasks/{id}/agents/{mid}/{sid}"
-	RouteTaskUnbindAgent      = "DELETE /api/v1/tasks/{id}/agents/{mid}/{sid}"
-	RouteTaskListHandoffs     = "GET /api/v1/tasks/{id}/handoffs"
-	RouteTaskHandoff          = "POST /api/v1/tasks/{id}/handoffs"
-	RouteTaskListGates        = "GET /api/v1/tasks/{id}/gates"
-	RouteTaskAddGate          = "POST /api/v1/tasks/{id}/gates"
-	RouteTaskSatisfyGate      = "POST /api/v1/tasks/{id}/gates/{gid}/satisfy"
-	RouteTaskRemoveGate       = "DELETE /api/v1/tasks/{id}/gates/{gid}"
-	RouteTaskListLinks        = "GET /api/v1/tasks/{id}/links"
-	RouteTaskUpdateLink       = "PUT /api/v1/tasks/{id}/links"
-	RouteTaskPatchLink        = "PATCH /api/v1/tasks/{id}/links"
-	RouteTaskAddLink          = "POST /api/v1/tasks/{id}/links"
-	RouteTaskRemoveLink       = "DELETE /api/v1/tasks/{id}/links"
-	RouteTaskPutExternalRun   = "PUT /api/v1/tasks/{id}/external-run"
-	RouteTaskClearExternalRun = "DELETE /api/v1/tasks/{id}/external-run"
+	RouteTaskCriterionReviews    = "GET /api/v1/tasks/{id}/criterion-reviews"
+	RouteTaskReviewCriterion     = "POST /api/v1/tasks/{id}/criterion-reviews"
+	RouteTaskBindingCapabilities = "GET /api/v1/tasks/agent-binding/capabilities"
+	RouteTaskClaimAgent          = "PUT /api/v1/tasks/{id}/agents/{mid}/{sid}/claim"
+	RouteTaskBindAgent           = "PUT /api/v1/tasks/{id}/agents/{mid}/{sid}"
+	RouteTaskUnbindAgent         = "DELETE /api/v1/tasks/{id}/agents/{mid}/{sid}"
+	RouteTaskListHandoffs        = "GET /api/v1/tasks/{id}/handoffs"
+	RouteTaskHandoff             = "POST /api/v1/tasks/{id}/handoffs"
+	RouteTaskListGates           = "GET /api/v1/tasks/{id}/gates"
+	RouteTaskAddGate             = "POST /api/v1/tasks/{id}/gates"
+	RouteTaskSatisfyGate         = "POST /api/v1/tasks/{id}/gates/{gid}/satisfy"
+	RouteTaskRemoveGate          = "DELETE /api/v1/tasks/{id}/gates/{gid}"
+	RouteTaskListLinks           = "GET /api/v1/tasks/{id}/links"
+	RouteTaskUpdateLink          = "PUT /api/v1/tasks/{id}/links"
+	RouteTaskPatchLink           = "PATCH /api/v1/tasks/{id}/links"
+	RouteTaskAddLink             = "POST /api/v1/tasks/{id}/links"
+	RouteTaskRemoveLink          = "DELETE /api/v1/tasks/{id}/links"
+	RouteTaskPutExternalRun      = "PUT /api/v1/tasks/{id}/external-run"
+	RouteTaskClearExternalRun    = "DELETE /api/v1/tasks/{id}/external-run"
 )
 
 // TaskWriteRoutes are the commands and their companion record reads, coordinated by one Manager.
@@ -56,7 +60,8 @@ var TaskWriteRoutes = []string{
 	RouteTaskRetry, RouteTaskStartAnswer, RouteTaskDecisionDismiss, RouteTaskDecisionUndoDismiss, RouteTaskAnswerAsk,
 	RouteTaskDecisionLater, RouteTaskUndoDecisionLater,
 	RouteTaskListDecisions, RouteTaskRecordDecision, RouteTaskEditDecision, RouteTaskSeen, RouteTaskUnsee, RouteTaskQuiet,
-	RouteTaskBindAgent, RouteTaskUnbindAgent, RouteTaskListHandoffs, RouteTaskHandoff,
+	RouteTaskCriterionReviews, RouteTaskReviewCriterion,
+	RouteTaskBindingCapabilities, RouteTaskClaimAgent, RouteTaskBindAgent, RouteTaskUnbindAgent, RouteTaskListHandoffs, RouteTaskHandoff,
 	RouteTaskListGates, RouteTaskAddGate, RouteTaskSatisfyGate, RouteTaskRemoveGate,
 	RouteTaskListLinks, RouteTaskUpdateLink, RouteTaskPatchLink, RouteTaskAddLink, RouteTaskRemoveLink, RouteTaskPutExternalRun, RouteTaskClearExternalRun,
 }

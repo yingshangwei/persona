@@ -227,7 +227,7 @@ func (s *Component) ModelProfileCandidates(ctx context.Context, id string, machi
 			}
 		}
 		choice := s.scoreTier(ctx, TierRankInput{
-			Tier: tierName, Description: t.Description, Policy: t.Policy(),
+			Profile: id, Machine: machine, Tier: tierName, Description: t.Description, Policy: t.Policy(),
 			Balanced: t.Balanced && t.Policy() == CandidatePolicyPace, List: list, Checks: checks,
 		})
 		items := make([]modelCandidateStatus, len(list))

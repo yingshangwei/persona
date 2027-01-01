@@ -4,6 +4,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
@@ -19,6 +21,8 @@ import persona.core.contracts.api.TaskAddress
 import persona.core.contracts.generated.TaskID
 import persona.core.contracts.generated.TaskManagerID
 import persona.core.contracts.generated.TodoID
+import persona.core.designsystem.FeedbackStyle
+import persona.core.designsystem.LocalAppFeedback
 import persona.core.designsystem.LocalManagerGroup
 import persona.core.designsystem.currentAssistant
 import persona.core.navigation.ChatRoute
@@ -28,6 +32,7 @@ import persona.core.navigation.Navigator
 import persona.core.navigation.PersonalTodoDetailRoute
 import persona.core.navigation.PersonalTodosRoute
 import persona.feature.agents.AgentsDependencies
+import persona.feature.agents.R
 
 /**
  * Retains per-manager [CoreTasksController] and [PersonalTodosController] instances across detail navigation
@@ -93,6 +98,20 @@ private fun TasksUnavailableHost(
     }
 }
 
+@Composable
+private fun workbenchAction(dependencies: AgentsDependencies, manager: TaskManagerID): (() -> Unit)? {
+    if (dependencies.currentHubAddress() == null) return null
+    val handler = LocalUriHandler.current
+    val feedback = LocalAppFeedback.current
+    val problem = stringResource(R.string.agents_tasks_kernel_workbench_unavailable)
+    return {
+        val url = workbenchUrl(dependencies.currentHubAddress(), manager.raw)
+        if (url == null || runCatching { handler.openUri(url) }.isFailure) {
+            feedback?.notice(problem, FeedbackStyle.Error)
+        }
+    }
+}
+
 /** Host for `CoreTasksRoute`, `TodosRoute`, and `NewTodoRoute` (never falls back to legacy `TodosScreen`). */
 @Composable
 fun TasksKernelCoreListHost(
@@ -131,6 +150,7 @@ fun TasksKernelCoreListHost(
         } else {
             null
         },
+        onOpenWorkbench = workbenchAction(dependencies, routeState.managerId),
         initialCreateOpen = openCreateInitially,
     )
 }
@@ -241,6 +261,7 @@ fun TasksKernelPersonalListHost(
             onOpenTask = { address -> navigator.navigate(CoreTaskDetailRoute(address.manager.raw, address.id.raw)) },
             onBack = { navigator.back() },
             onOpenPersonalTodos = null,
+            onOpenWorkbench = workbenchAction(dependencies, routeState.managerId),
         )
         return
     }

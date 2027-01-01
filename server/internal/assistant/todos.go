@@ -1888,6 +1888,8 @@ func (s *Service) todoRoutes() {
 	})
 
 	// PUT /api/v1/todos/{id}/agents/{mid}/{sid}: link existing agent
+	installTaskAgentClaim(s)
+	installTaskCriterionReviews(s)
 	s.handleTodoAndTask("PUT /api/v1/todos/{id}/agents/{mid}/{sid}", assistantwire.RouteTaskBindAgent, func(w http.ResponseWriter, r *http.Request) {
 		if !todoWriter(r) {
 			apierr.Write(w, http.StatusForbidden, errors.New("read-only role cannot modify todos"))
@@ -2484,6 +2486,7 @@ func (s *Service) linkTodoAgentWithSourceAllowingDone(ctx context.Context, todoI
 }
 
 type todoAgentLinkMode struct {
+	claim     *proto.Session // An owner-initiated link that must never replace another active membership.
 	allowDone bool
 	recovered *proto.Session // A recovered Agent must still be unlinked when the link commits.
 }
@@ -2551,6 +2554,9 @@ func (s *Service) writeTodoAgentLink(ctx context.Context, todoID, mid, sid, titl
 
 func (s *Service) writeTodoAgentMembership(ctx context.Context, todoID, mid, sid, title, cwd, agent, startError, source, via string, mode todoAgentLinkMode, runs ...*db.TodoRun) error {
 	now := time.Now().UTC()
+	if mode.claim != nil && taskAgentClaimConflict(s, todoID, mid, *mode.claim) {
+		return errTaskAgentTaken
+	}
 	if mode.recovered != nil {
 		linked, ok := s.knownTodoSessionIDs(ctx, mid)
 		if !ok || startfailure.SessionBelongsToOtherTodo(*mode.recovered, todoID, linked) {
@@ -2572,7 +2578,7 @@ func (s *Service) writeTodoAgentMembership(ctx context.Context, todoID, mid, sid
 	}
 
 	if st := s.todoDB(); st != nil {
-		if mode.recovered != nil {
+		if mode.recovered != nil || mode.claim != nil {
 			var run *db.TodoRun
 			if len(runs) > 0 {
 				run = runs[0]
@@ -2582,6 +2588,9 @@ func (s *Service) writeTodoAgentMembership(ctx context.Context, todoID, mid, sid
 				return err
 			}
 			if !inserted {
+				if mode.claim != nil {
+					return errTaskAgentTaken
+				}
 				return i18n.Err("assistant-tasks.start_outcome_unknown")
 			}
 		} else {

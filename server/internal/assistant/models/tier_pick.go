@@ -583,6 +583,7 @@ func ModelRoutingOf(pick TierPick, machine string) db.ModelRoutingRow {
 // For an active dispatch it then trials every inactive profile on its own goroutine and budget (#14702), so the
 // dispatch never waits for the trial.
 func (c *Component) RecordModelRouting(ctx context.Context, row db.ModelRoutingRow) {
+	c.candidateResults.dispatched(row)
 	st := c.host.Store()
 	if st == nil {
 		return

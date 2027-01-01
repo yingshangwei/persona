@@ -97,6 +97,10 @@ func (s *Service) todoAcceptRoute() {
 				result, err = s.acceptTryFromApp(withoutCompositeOneShot(ctx), r.PathValue("id"), in.AskedAt)
 			}
 		}
+		if errors.Is(err, errCriterionReviewChanged) {
+			writeCriterionReviewChanged(w)
+			return
+		}
 		if errors.Is(err, errFindingDropOwnerRequired) {
 			writeTypedNothing(w, http.StatusBadGateway, "accept_not_taken", err)
 			return
@@ -281,5 +285,15 @@ func (s *Service) acceptReviewRound(ctx context.Context, id, askedAt string) (ac
 	}
 	s.reviewDismissals.actions.acquire(id)
 	defer s.reviewDismissals.actions.release(id)
+	if required, _ := ctx.Value(requireOwnerCriteria{}).(bool); required {
+		a, err := s.acceptAskLocked(id)
+		if err != nil {
+			return acceptResult{}, err
+		}
+		task, ok := s.todoNow(id)
+		if !ok || a == nil || !a.AskedAt.Equal(at) || a.Outcome != "" || a.Conclusion || !a.AcceptedAt.IsZero() || acceptAskStale(a, task) || !ownerCriteriaComplete(ctx, task, at) {
+			return acceptResult{}, errCriterionReviewChanged
+		}
+	}
 	return s.acceptTryAsDismissalLocked(ctx, id, "", at, false)
 }

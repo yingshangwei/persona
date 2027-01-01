@@ -782,6 +782,7 @@ func (c *Component) LauncherLimitTurnSettled(ctx context.Context, machine, sid s
 	if !ok || sess.Launcher == "" {
 		return
 	}
+	c.candidateResults.settled(machine, sid, sess)
 	if (sess.Status == proto.StatusIdle || sess.Status == proto.StatusDone) && sess.LastText != "" && sess.Model != "" {
 		if text, _ := c.host.LatestTurnError(sess); text == "" {
 			c.ClearModelCapacityCooldown(ctx, machine, sess.Launcher, sess.QuotaScope(), sess.Model, sess.UpdatedAt)

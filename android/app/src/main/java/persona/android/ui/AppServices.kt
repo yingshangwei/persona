@@ -83,6 +83,7 @@ class ShellSession(
     val personalTodosApi: PersonalTodosApi? = null,
     val assistantModulesApi: AssistantModulesApi? = null,
     val capabilitiesCatalogApi: CapabilitiesCatalogApi? = null,
+    val currentHubAddress: () -> String? = { null },
 ) {
     val agents = object : AgentsDependencies {
         override fun sessions() = this@ShellSession.sessions
@@ -98,6 +99,7 @@ class ShellSession(
         override fun listAdapter() = this@ShellSession.listAdapter
         override fun hostAbilities() = this@ShellSession.hostAbilities
         override fun coreTasksApi() = this@ShellSession.coreTasksApi
+        override fun currentHubAddress() = this@ShellSession.currentHubAddress()
         override fun personalTodosApi() = this@ShellSession.personalTodosApi
         override fun assistantModulesApi() = this@ShellSession.assistantModulesApi
         override fun hubFeatures() = this@ShellSession.features
@@ -225,6 +227,9 @@ class AppServices @Inject constructor(
                     modules = moduleServices, features = socket.serverFeatures, groups = hubGroups, tasks = tasksStore, hubUpdates = hubUpdates,
                     hubAddresses = { listOf(data.credentials.hubAddress) + data.credentials.candidateAddresses + socket.knownAddresses() },
                     computers = computers, listAdapter = app.agentListAdapter, knowledgeNamespace = stack.namespace,
+                    currentHubAddress = {
+                        if (app.hub.value !== hub) null else socket.route.value?.endpoint?.url ?: data.credentials.hubAddress
+                    },
                     savedPromptsConnection = socket, hostAbilities = shell.hostAbilities, sidebarNavigation = stack.sidebarNavigation,
                     countsViews = stack.countsViews, assistantManagement = stack.bindings.assistantManagement,
                     review = stack.bindings.review, coreTasksApi = stack.coreTasksApi,

@@ -167,6 +167,7 @@ fun CoreTasksScreen(
     onOpenTask: (TaskAddress) -> Unit,
     onBack: (() -> Unit)?,
     onOpenPersonalTodos: (() -> Unit)? = null,
+    onOpenWorkbench: (() -> Unit)? = null,
     initialCreateOpen: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
@@ -233,6 +234,17 @@ fun CoreTasksScreen(
             }
         },
     ) {
+        if (onOpenWorkbench != null) item(key = "core-tasks-workbench") {
+            JButton(
+                text = stringResource(R.string.agents_tasks_kernel_workbench),
+                icon = PersonaIcons.openExternal,
+                onClick = onOpenWorkbench,
+                kind = JButtonKind.Secondary,
+                size = JButtonSize.Medium,
+                modifier = Modifier.fillMaxWidth().testTag("core-tasks-workbench"),
+            )
+            Spacer(Modifier.height(Tokens.Space.s))
+        }
         item(key = "core-tasks-filters") {
             CoreTasksFilterStrip(
                 selected = filter,

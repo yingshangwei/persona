@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="agents_tasks_kernel_title">タスク</string>
+    <string name="agents_tasks_kernel_workbench">マイワークベンチ</string>
+    <string name="agents_tasks_kernel_workbench_unavailable">ワークベンチを開けません。サーバー接続とブラウザを確認してください。</string>
     <string name="agents_tasks_kernel_detail_title">タスク</string>
     <string name="agents_tasks_kernel_personal_title">個人 To-do</string>
     <string name="agents_tasks_kernel_personal_detail_title">個人 To-do</string>

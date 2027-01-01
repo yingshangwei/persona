@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="agents_tasks_kernel_title">Tasks</string>
+    <string name="agents_tasks_kernel_workbench">My workbench</string>
+    <string name="agents_tasks_kernel_workbench_unavailable">Could not open the workbench. Check the server connection and browser.</string>
     <string name="agents_tasks_kernel_detail_title">Task</string>
     <string name="agents_tasks_kernel_personal_title">Personal To-dos</string>
     <string name="agents_tasks_kernel_personal_detail_title">Personal To-do</string>

@@ -146,6 +146,18 @@ func TestCoreTaskWritesRouteByManager(t *testing.T) {
 	if out := taskHTTP(t, mux, http.MethodPatch, path, extensionToken, "", "", `{"title":"Bad control \u001b"}`, http.StatusForbidden); !strings.Contains(out, codeTerminalControls) {
 		t.Fatalf("stored text bypassed extension input validation: %s", out)
 	}
+	for _, tc := range []struct{ method, endpoint string }{
+		{http.MethodGet, core + "/agent-binding/capabilities"},
+		{http.MethodPut, path + "/agents/server/thread/claim"},
+		{http.MethodGet, path + "/criterion-reviews"},
+		{http.MethodPost, path + "/criterion-reviews"},
+	} {
+		got := taskHTTP(t, mux, tc.method, tc.endpoint, h.cfg.Token, team, "", "", http.StatusOK)
+		if !strings.Contains(got, `"manager":"`+team+`"`) || !strings.Contains(got, `"path":"`+tc.endpoint+`"`) || !strings.Contains(got, `"method":"`+tc.method+`"`) {
+			t.Fatalf("task operation changed its path or manager: %s", got)
+		}
+		taskHTTP(t, mux, tc.method, tc.endpoint, extensionToken, team, "", "", http.StatusForbidden)
+	}
 	const linkInbox = `{"items":[{"id":"example-update"}]}`
 	inboxPath := path + "/inbox-items"
 	taskHTTP(t, mux, http.MethodPost, inboxPath, h.cfg.Token, team, "", linkInbox, http.StatusConflict)

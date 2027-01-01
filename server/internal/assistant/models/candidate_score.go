@@ -12,13 +12,15 @@ import (
 // Choosing among a tier's ordered candidates (docs/assistant/model-profiles.md "Choosing a candidate"). Each usable
 // candidate gets a score, lower is better:
 //
-//	Score = T × (1 + β(1 − FP)) + κ·T/√(n+1) + μ/(1 + 10·H)
+//	Score = T × (1 + β(1 − FP)) + κ·T/√(n+1) + μ/(1 + 10·H) + T·R
 //
 // T is the wall-clock minutes from dispatch to acceptance (p50) and FP the first-pass rate (accepted with no rework
 // review), both over the last 14 days of the same tier on the same launcher + model, shrunk toward the tier's pooled
 // prior with five samples' weight; a tier with no samples at all uses 30 minutes and 0.5. n is the candidate's own
 // sample count (fewer samples cost more once it has been tried; an untried one carries no κ term, shortagePenalty),
 // H its pace-based headroom (candidate_headroom.go; unknown adds nothing).
+// R is the observed first-turn upstream failure rate on this machine and profile, shrunk
+// toward zero with five samples and used only after five observations under pace.
 // A candidate with known H ≤ 0 is passed over unless every usable one is (then the first usable, over_pace). Scores
 // within one point go to the earlier candidate, so with no data and room everywhere the first candidate is chosen,
 // exactly as with one candidate.
@@ -124,6 +126,7 @@ type ScoreInput struct {
 // applied on top of the pace scorer for real tier dispatches. Explicit ordered
 // tiers and direct scoreCandidates calls keep their pure behavior unchanged.
 type ScoreOptions struct {
+	turns map[CandidateStatsKey]turnCounts
 	// CodexFallbackOnly keeps Codex candidates out of competition while any
 	// non-Codex candidate is eligible (or usable under over_pace).
 	CodexFallbackOnly bool
@@ -139,14 +142,16 @@ type ScoreOptions struct {
 
 // candidateScore is one candidate's line in the dispatch detail (model_routing, PlanTask.dispatch args).
 type candidateScore struct {
-	Index     int               `json:"index"`
-	Launcher  string            `json:"launcher"`
-	Model     string            `json:"model,omitempty"`
-	Score     *float64          `json:"score,omitempty"`
-	Minutes   float64           `json:"minutes,omitempty"`    // shrunk T
-	FirstPass float64           `json:"first_pass,omitempty"` // shrunk FP
-	Stats     CandidateStats    `json:"stats"`
-	Headroom  candidateHeadroom `json:"headroom"`
+	ObservedTurns int               `json:"observed_turns,omitempty"`
+	FailedTurns   int               `json:"failed_turns,omitempty"`
+	Index         int               `json:"index"`
+	Launcher      string            `json:"launcher"`
+	Model         string            `json:"model,omitempty"`
+	Score         *float64          `json:"score,omitempty"`
+	Minutes       float64           `json:"minutes,omitempty"`    // shrunk T
+	FirstPass     float64           `json:"first_pass,omitempty"` // shrunk FP
+	Stats         CandidateStats    `json:"stats"`
+	Headroom      candidateHeadroom `json:"headroom"`
 	// Skip is why it was passed over: unavailable (not on this computer or unhealthy) or quota (no headroom).
 	Skip string `json:"skip,omitempty"`
 }
@@ -215,6 +220,15 @@ func ScoreCandidatesWithOptions(in []ScoreInput, prior CandidateStats, policy st
 			t := shrink(c.Stats.N, c.Stats.MinutesP50, tPrior)
 			fp := shrink(c.Stats.N, c.Stats.FirstPass, fpPrior)
 			score := t*(1+scoreBeta*(1-fp)) + ShortagePenalty(c.Stats.N, t)
+			if policy == CandidatePolicyPace {
+				turns := opts.turns[CandidateStatsKey{c.Launcher, c.Model}]
+				line.ObservedTurns, line.FailedTurns = turns.observed, turns.failed
+				// A failed first reply costs up to one more task duration. Five
+				// prior successes shrink the penalty, and sparse samples do not vote.
+				if turns.observed >= scorePriorWeight {
+					score += t * float64(turns.failed) / (float64(turns.observed) + scorePriorWeight)
+				}
+			}
 			if c.Headroom.Known {
 				score += scoreMu / (1 + 10*c.Headroom.H)
 			} else if opts.BalancedFairPool {
@@ -363,6 +377,7 @@ func (s *Component) scoreTier(ctx context.Context, in TierRankInput) CandidateCh
 			Stats:    stats.By[CandidateStatsKey{c.Launcher, c.Model}]}
 	}
 	opts := ScoreOptions{
+		turns:                  s.candidateResults.counts(in, now),
 		CodexFallbackOnly:      !in.Balanced && !IsRunbookOpsTier(in.Tier, in.Description),
 		PreferReplacementOrder: !in.Balanced,
 		BalancedFairPool:       in.Balanced,

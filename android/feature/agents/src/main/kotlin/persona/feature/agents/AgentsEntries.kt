@@ -71,6 +71,8 @@ interface AgentsDependencies {
         kotlinx.coroutines.flow.MutableStateFlow(persona.core.domain.engines.HostAbilitiesSnapshot.EMPTY)
     /** Scoped Tasks Kernel APIs; null in demo mode or tests that do not supply them. */
     fun coreTasksApi(): CoreTasksApi? = null
+    /** Read again on tap so a pairing switch cannot open the previous hub. */
+    fun currentHubAddress(): String? = null
     fun personalTodosApi(): PersonalTodosApi? = null
     fun assistantModulesApi(): AssistantModulesApi? = null
     fun hubFeatures(): kotlinx.coroutines.flow.StateFlow<Set<String>> = kotlinx.coroutines.flow.MutableStateFlow(emptySet())

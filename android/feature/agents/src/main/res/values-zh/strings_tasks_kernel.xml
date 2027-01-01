@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="agents_tasks_kernel_title">任务</string>
+    <string name="agents_tasks_kernel_workbench">我的工作台</string>
+    <string name="agents_tasks_kernel_workbench_unavailable">工作台无法打开，请检查服务器连接和浏览器。</string>
     <string name="agents_tasks_kernel_detail_title">任务</string>
     <string name="agents_tasks_kernel_personal_title">个人待办</string>
     <string name="agents_tasks_kernel_personal_detail_title">个人待办</string>

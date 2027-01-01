@@ -191,6 +191,7 @@ type Component struct {
 	poolPort           PurposePoolPort
 	refPrices          referencePrices
 	tierRank           tierRanker
+	candidateResults   candidateResults
 	// cursorPushMu sends one Cursor CLI history switch to the computers at a time (discovered_cursor_history.go).
 	cursorPushMu sync.Mutex
 }

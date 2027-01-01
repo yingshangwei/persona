@@ -331,6 +331,7 @@ class TasksKernelScreensTest {
         )
         val controller = CoreTasksController(managerId, api)
         var access by mutableStateOf(CoreTasksAccess.ReadWrite)
+        var opens = 0
 
         rule.setContent {
             PersonaTheme(style = AppStyle.Glass, darkTheme = false, reduceMotion = true) {
@@ -341,6 +342,7 @@ class TasksKernelScreensTest {
                     onOpenTask = {},
                     onBack = {},
                     onOpenPersonalTodos = {},
+                    onOpenWorkbench = { opens++ },
                     modifier = Modifier.fillMaxSize(),
                 )
             }
@@ -349,6 +351,8 @@ class TasksKernelScreensTest {
         rule.onNodeWithText("Ship Android Core Tasks UI").assertIsDisplayed()
         rule.onNodeWithText("Waiting on Finish API migration").assertIsDisplayed()
         rule.onAllNodesWithText("task-raw-id-999", substring = true).assertCountEquals(0)
+        rule.onNodeWithTag("core-tasks-workbench").assertIsDisplayed().performClick()
+        rule.runOnIdle { assertEquals(1, opens) }
         rule.onNodeWithTag("core-tasks-add").assertIsDisplayed()
 
         // Cursor pagination loads page 2.
@@ -601,6 +605,7 @@ class TasksKernelScreensTest {
                         onOpenTask = {},
                         onBack = null,
                         onOpenPersonalTodos = {},
+                        onOpenWorkbench = {},
                         modifier = Modifier.fillMaxSize(),
                     )
                     "core-detail" -> CoreTaskDetailScreen(

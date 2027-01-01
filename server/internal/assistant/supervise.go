@@ -140,6 +140,8 @@ type TaskProgress struct {
 
 // TaskReview is one review: the assistant's verdict, with each criterion's evidence or gap.
 type TaskReview struct {
+	// Owner observations belong to this exact review. A later report never overwrites these records.
+	OwnerReviews []ownerCriterionReview `json:"owner_reviews,omitempty"`
 	// WaitReading persists progress across Agent turns and manager restarts.
 	WaitReading         *parkWaitReading `json:"wait_reading,omitempty"`
 	At                  time.Time        `json:"at"`
@@ -270,6 +272,7 @@ func (v *Supervision) clone() *Supervision {
 	out.Reviews = make([]TaskReview, len(v.Reviews))
 	for i, r := range v.Reviews {
 		out.Reviews[i] = r
+		out.Reviews[i].OwnerReviews = slices.Clone(r.OwnerReviews)
 		if r.WaitReading != nil {
 			reading := *r.WaitReading
 			reading.Criteria = slices.Clone(reading.Criteria)

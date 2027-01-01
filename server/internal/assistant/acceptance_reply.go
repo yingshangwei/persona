@@ -439,6 +439,10 @@ func (s *Service) applyAcceptanceLocked(ctx context.Context, id, card string, as
 	var delivery *reviewDelivery
 	if ownerCheck && !decideAsk(a) && !a.Conclusion && t.DoneAt == nil {
 		review := ownerDeliveryReview(t.Supervision)
+		if !ownerCriteriaComplete(ctx, t, a.AskedAt) {
+			b.mu.Unlock()
+			return acceptResult{}, errCriterionReviewChanged
+		}
 		if review == nil || review.Cannot || a.Outcome == outcomeCannot || review.DeliveryRecheck != nil {
 			b.mu.Unlock()
 			return acceptResult{}, db.ErrTodoDeliveryChanged
@@ -467,6 +471,10 @@ func (s *Service) applyAcceptanceLocked(ctx context.Context, id, card string, as
 			return acceptResult{}, nil
 		}
 		if ownerCheck && !decideAsk(a) && !a.Conclusion && t.DoneAt == nil {
+			if !ownerCriteriaComplete(ctx, t, a.AskedAt) {
+				b.mu.Unlock()
+				return acceptResult{}, errCriterionReviewChanged
+			}
 			curReview := ownerDeliveryReview(t.Supervision)
 			if curReview == nil || !curReview.At.Equal(reviewAt) || curReview.Cannot || a.Outcome == outcomeCannot || curReview.DeliveryRecheck != nil {
 				b.mu.Unlock()
