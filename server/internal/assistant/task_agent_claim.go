@@ -22,7 +22,7 @@ func installTaskAgentClaim(s *Service) {
 			return
 		}
 		w.Header().Set("Cache-Control", "no-store")
-		apierr.WriteJSON(w, map[string]any{"manager": s.taskManagerID(), "bind_if_unlinked": true})
+		apierr.WriteJSON(w, map[string]any{"manager": s.taskManagerID(), "bind_if_unlinked": true, "owner_result_receipts": true})
 	})
 	s.handleTask(assistantwire.RouteTaskClaimAgent, func(w http.ResponseWriter, r *http.Request) {
 		if !fullRole(r) {

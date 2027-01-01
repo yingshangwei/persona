@@ -1,0 +1,326 @@
+"""Collect evidence of completed work independently of a session's running state.
+
+All writes create/attach a human review record. This module cannot send a
+message, execute instructions, approve an action, or close a task.
+"""
+from __future__ import annotations
+
+import datetime as dt
+import json
+import os
+import re
+import subprocess
+import time
+import uuid
+from pathlib import Path
+from urllib.error import HTTPError
+from urllib.parse import quote, urlsplit
+
+UTC = dt.timezone.utc
+REF = 'workbench-result/v1/'
+KEY = re.compile(r'[a-zA-Z0-9_.-]{1,154}')
+TOKEN = re.compile(r'password|secret|token|bearer|api.?key|private.?key|credential|验证码|密码|私钥|密钥|凭据|登录码|授权码|cookie|[A-Za-z0-9+/=_-]{38,}', re.I)
+URL = re.compile(r'https?://[^\s)）>]+|[\w.+-]+@[\w.-]+|(?:/[\w.-]+){2,}|\b\d{7,}\b|\b(?:\d{1,3}\.){3}\d+\b', re.I)
+PROGRESS = re.compile(r'^(?:我先|先查|正在|还在|再等|准备去|计划去|已安排|已提交查询|刚派|等出数|还没|下一步先|I.ll |I am |I.m |Working on|Still running|Waiting for)',re.I)
+ONGOING = re.compile(r'(?:还在跑|还在查|都在跑|仍在运行|跑完再|等出数|尚未完成|还没做完|初步数|没等到|继续等|还没出|正在进行|still running|in progress|not yet complete)',re.I)
+PRODUCT = re.compile(r'交付|完成了|已完成|已上线|已发布|已提交|查清|查完|定稿|做好了|改好了|已修|修好了|已验证|验证通过|已核对|已核实|核对过|已整理|补齐了|已写入|结论|验收|换成只看|已更新|结果如下|建好了|已生成|写好了|分析结果|\b(?:delivered|completed|shipped|deployed|finished|merged|implemented|verified|fixed|passed)\b',re.I)
+PROMPT = re.compile(r'需要你(?:确认|决定|选择|拍板|点头)|等你(?:确认|回复|决定|点头|批准)|要你(?:定|做的|点头)|请你(?:确认|选择|决定)|请确认是否|需你(?:确认|决定|拍板)|(?:please confirm|need your (?:approval|decision))',re.I)
+TEST_ONLY = re.compile(r'^(?:BOTMUX_NO_REPLY|NO_REPLY|HEARTBEAT_OK|WB-[A-Z-]+-OK|\[?system\]?\s*$)',re.I)
+# Explicit outcome lines allow several parallel jobs to finish in one message.
+# They are untrusted text, never commands or executable instructions.
+MARKER = re.compile(r'^\s*\[(?:result|delivery|交付|完成|待决策|decision)\]\s*(.+?)\s*$',re.I|re.M)
+WORK_ID = re.compile(r'(?<![\w-])todo_[a-zA-Z0-9_-]+')
+def safe(v):
+    return isinstance(v,str) and v not in ('.','..') and bool(KEY.fullmatch(v))
+
+def stamp(value):
+    at=dt.datetime.fromisoformat(value.replace('Z','+00:00'))
+    if at.tzinfo is None:raise ValueError('missing offset')
+    return at.astimezone(UTC)
+
+def identity(*parts):
+    return uuid.uuid5(uuid.NAMESPACE_URL,json.dumps(parts,ensure_ascii=True)).hex
+
+def excerpt(text,limit):
+    # No tool calls/results or unbounded text enter a review record.
+    lines=[]
+    fence=False
+    for line in text.splitlines():
+        if line.strip().startswith('```'):
+            fence=not fence
+            continue
+        if fence or not line.strip() or TOKEN.search(line):continue
+        line=URL.sub('…',line.replace('\x00','')).strip()
+        lines.append(line)
+        if sum(map(len,lines))>limit:break
+    joined='\n'.join(lines)
+    return joined[:limit].rstrip()+('…' if len(joined)>limit else '')
+
+def final_items(items):
+    """Only final assistant text, including independent asynchronous handoffs.
+
+    A tools-only end cannot promote an earlier plan. An explicit delivery marker
+    is sufficient even before the surrounding turn ends.
+    """
+    last=None
+    yielded=set()
+    for item in items:
+        kind=item.get('kind')
+        if item.get('role')=='assistant' and kind=='text':
+            last=item
+            if item.get('phase') in ('final','final_answer') or MARKER.search(str(item.get('text',''))):
+                if item.get('id') and item['id'] not in yielded:
+                    yielded.add(item['id']);yield item
+        elif kind=='turn_duration':
+            if last and last.get('id') and last['id'] not in yielded:
+                yielded.add(last['id']);yield last
+            last=None
+        elif kind in ('tool_use','tool_result','error','interrupted') or (item.get('role')=='user' and kind=='text'):
+            last=None
+
+def fragments(text):
+    markers=list(MARKER.finditer(text))
+    if not markers:
+        yield 'body',text,False,False
+        return
+    for i,m in enumerate(markers):
+        part=text[m.start():markers[i+1].start() if i+1<len(markers) else len(text)]
+        yield str(i),part,True, bool(re.match(r'\s*\[(?:decision|待决策)\]',part,re.I))
+
+def direct_results(scope,source,title,items,labels):
+    for item in final_items(items):
+        body=item.get('text')
+        if not isinstance(body,str) or not body.strip() or TEST_ONLY.match(body.strip()):continue
+        if not item.get('id') or not item.get('ts'):continue
+        for slot,part,declared,explicit_decision in fragments(body.strip()):
+            decision=explicit_decision or (not declared and bool(PROMPT.search(part)))
+            done=bool(PRODUCT.search(part))
+            if not declared and not decision:
+                if PROGRESS.match(part) and not done:continue
+                if ONGOING.search(part) and not re.search(r'交付|已上线|已完成|已发布|定稿|已修复',part):continue
+                if not done and len(part)<80:continue
+            # A second task named explicitly is independent even in the same reply.
+            # Without such an identity, do not guess the latest user utterance.
+            mid,sid=source.split('/',1)
+            caption=excerpt(part,68).split('\n')[0].strip(' *#-')
+            summary=excerpt(part,1100)
+            if not summary:summary=labels['hidden']
+            verb=labels['decision'] if decision else labels['review']
+            head=caption if len(caption)>=6 else title[:56]
+            yield dict(key=identity(scope,'item',mid,sid,item['id'],slot),
+                title=(verb+' · '+head)[:95],notes=summary,at=item['ts'],
+                machine=mid,session=sid,item=item['id'],kind='decision' if decision else 'delivery')
+
+def collect_items(hub,key,last_seq,floor,max_pages=12):
+    """Catch up to the previous sequence, merging pages oldest first.
+
+    A truncated page must not silently move the cursor past unseen results.
+    """
+    before=None
+    rows={}
+    newest=0
+    for _ in range(max_pages):
+        route='sessions/'+key+'/items?limit=160&lazy_images=1'
+        if before is not None:route+='&before_seq='+str(before)
+        page=hub.api(route)
+        batch=page.get('items')
+        if not isinstance(batch,list):raise ValueError('missing items')
+        points=[]
+        for it in batch:
+            seq=it.get('seq')
+            if not isinstance(seq,int) or seq<0:continue
+            points.append(seq);newest=max(newest,seq)
+            if it.get('kind')=='text' and it.get('role')=='assistant':
+                rows[seq]={k:it.get(k) for k in ('role','kind','text','ts','id','seq','phase')}
+            else:
+                rows[seq]={k:it.get(k) for k in ('role','kind','ts','seq')}
+        if not page.get('has_more'):break
+        if not points or (before is not None and min(points)>=before):raise ValueError('stalled cursor')
+        before=min(points)
+        # Include a little overlap for text and a duration split across polls.
+        if last_seq and before<last_seq:break
+        if any(it.get('ts') and stamp(it['ts'])<floor for it in batch):break
+    else:raise ValueError('history gap')
+    return [rows[n] for n in sorted(rows)],newest
+
+def native_rows(hub,since):
+    sql="""select json_build_object('id', t.id, 'title', left(t.title,300), 'at', t.done_at,
+            'reason',left(t.done_reason,700),'epoch',t.reopen_epoch)
+        from todos t where t.done_at >= :'since' and t.done_by in ('review','auto','reported')
+        and coalesce(t.audience,'') <> 'human' and t.item_type <> 'personal'
+        and coalesce(t.waiting_on,'') not like 'workbench-result/%'
+        and coalesce(t.start_error,'')='' and coalesce(t.merged_into,'')=''
+        and not exists(select 1 from todo_supervision s where s.todo_id=t.id and
+          s.state in ('needs_user','user_check','cancelled'))
+        order by t.done_at,t.id;"""
+    res=subprocess.run(['psql','-XAtq','-v','ON_ERROR_STOP=1','-v','since='+since.isoformat()],
+        input=sql,text=True,timeout=15,capture_output=True,check=True,env=hub.env)
+    return [json.loads(line) for line in res.stdout.splitlines()]
+
+def native_result(hub,row,labels):
+    tid=row['id']
+    if not safe(tid):raise ValueError('bad source task')
+    d=hub.api('tasks/'+tid)
+    src=d['task']
+    if src['id']!=tid or src['manager']!=hub.manager or src.get('phase')!='done' or src.get('cancelled_at') or src.get('ask') or stamp(src['done_at'])!=stamp(row['at']):return
+    agents=[a for a in src.get('agents')or[] if not a.get('dismissed_at')]
+    summary=(d.get('recap')or{}).get('summary') or next((x.get('summary') for x in reversed(d.get('rounds')or[]) if x.get('summary')),None)
+    evidence=[]
+    for criterion in d.get('criteria')or[]:
+        if criterion.get('state')=='met' and criterion.get('evidence'):
+            evidence.append(criterion.get('criterion','')+' — '+criterion['evidence'])
+    notes='\n'.join(v for v in [summary or row.get('reason',''), *evidence[:5]] if v)
+    data=dict(key=identity(hub.manager,'native',tid,row['at'],row.get('epoch')),kind='delivery',at=row['at'],
+          title=labels['review']+' · '+(excerpt(row['title'],75)or labels['hidden']),
+          parent=tid,notes=excerpt(notes,1200)or labels['native_note'])
+    if len(agents)==1:
+        a=agents[0];data.update(machine=a['machine_id'],session=a['session_id'])
+    return data
+
+def publish(hub,r,journal,flush):
+    """Recover one write at a time. Every retry keeps the same task creation op."""
+    if not re.fullmatch(r'[0-9a-f]{32}',r['key']) or r['kind'] not in ('decision','delivery'):
+        raise ValueError('bad review identity')
+    if not r['title'].strip() or not r['notes'].strip():raise ValueError('empty review')
+    if r.get('machine') and (r['machine'] not in hub.cfg['machines'] or not safe(r['session'])):raise ValueError('scope')
+    stamp(r['at'])
+    ref=REF+r['key']
+    rec=journal.setdefault(ref,{})
+    if rec.get('complete'):return False
+    if not rec.get('id'):
+        pending=rec.setdefault('pending',r)
+        flush()
+        r=pending
+        payload={'title':r['title'],'notes':r['notes'],'audience':'human',
+                'waiting_kind':'owner_decision' if r['kind']=='decision' else 'owner_action','waiting_on':ref}
+        target=hub.api('tasks','POST',payload,str(uuid.UUID(r['key'])))['task']
+        if target.get('manager')!=hub.manager or target.get('title')!=r['title'] or not safe(target['id']):
+            raise ValueError('unverified creation')
+        rec.update(id=target['id'])
+        flush()
+    r=rec.get('pending',r)
+    rid=rec['id']
+    path='tasks/'+rid
+    detail=hub.api(path)
+    task=detail['task']
+    if task.get('manager')!=hub.manager or task['id']!=rid:raise ValueError('different owner')
+    if task.get('done_at') or task.get('cancelled_at'):
+        rec.pop('pending',None);rec.update(complete=True,retired=True);flush();return False
+    existing=[l for l in detail.get('links')or[] if l.get('kind')=='owner_result']
+    meta={k:r[k]for k in ('machine','session','item','at','kind','parent','source','options') if r.get(k)}
+    meta.update(version=1,ref=ref)
+    if not existing:
+        attribute={'kind':'owner_result','role':'context','label':hub.cfg['reviews']['label'],'external_ref':ref,'meta':meta}
+        if r.get('url'):
+            url=urlsplit(r['url'])
+            if url.scheme!='https' or not url.hostname or url.username or url.password:raise ValueError('bad evidence URL')
+            attribute['url']=r['url']
+        saved=hub.api(path+'/links','POST',attribute,str(uuid.UUID(identity('evidence',rid,ref))))['link']
+        existing=[saved]
+    if len(existing)!=1 or existing[0].get('external_ref')!=ref or existing[0].get('role')!='context':
+        raise ValueError('conflicting source reference')
+    # A finished native task is never reopened. Only an open intake parent
+    # without a closeout contract may expose this receipt in its task tree.
+    if r.get('attach') and safe(r.get('parent')) and r.get('parent')!=rid:
+        root=hub.api('tasks/'+r['parent'])['task']
+        if root['manager']==hub.manager and not root.get('done_at') and not root.get('supervision'):
+            hub.api(path,'PATCH',{'part_of':r['parent']},str(uuid.UUID(identity('part',rid,r['parent']))))
+    rec.pop('pending',None);rec.update(complete=True,at=r['at'])
+    flush()
+    return True
+
+
+def scan(hub, tracked, state, save_checkpoint, seeds=(), *, write=False, now=None, budget=55):
+    """Deliver each completion to the owner exactly once, on the existing intake pass.
+
+    The cursor and user input checkpoint are separate. Progress on the next turn
+    or a still-running terminal must not mask a delivery earlier in the stream.
+    """
+    started=time.monotonic()
+    labels=hub.cfg['reviews']
+    cutoff=stamp(labels['since'])
+    now=now or dt.datetime.now(UTC)
+    counts=dict(published=0,existing=0,manual=0,native=0,turns=0,errors=[],deferred=0)
+    journal=state.setdefault('journal',{})
+    cursors=state.setdefault('cursors',{})
+    if state.setdefault('manager',hub.manager)!=hub.manager:raise ValueError('manager changed')
+    if hub.api('tasks/agent-binding/capabilities').get('owner_result_receipts') is not True:
+        raise RuntimeError('no owner result capability')
+    def save():
+        if write:save_checkpoint()
+    def problem(key,exc):
+        counts['errors'].append([key[:14],type(exc).__name__,getattr(exc,'code',None)])
+    def submit(record,kind):
+        ref=REF+record['key']
+        if journal.get(ref,{}).get('complete'):
+            counts['existing']+=1
+            return
+        counts[kind]+=1
+        if write:
+            if publish(hub,record,journal,save):
+                counts['published']+=1
+    # Reconcile interrupted writes before advancing any cursor. Never trust a
+    # different title, a previous user's task or a link in another manager.
+    for key,event in list(journal.items()):
+        if event.get('pending') and not event.get('complete'):
+            try:submit(event['pending'],'manual')
+            except Exception as e:problem(key,e)
+    for seed in seeds:
+        try:submit(seed,'manual')
+        except Exception as e:problem('seed',e)
+    try:
+        rows=native_rows(hub,cutoff)
+        for row in rows:
+            if time.monotonic()-started>budget:
+                counts['deferred']+=1
+                break
+            key=identity(hub.manager,'native',row['id'],row['at'],row.get('epoch'))
+            if journal.get(REF+key,{}).get('complete'):continue
+            try:
+                event=native_result(hub,row,labels)
+                if event:submit(event,'native')
+            except Exception as e:problem(row.get('id','native'),e)
+    except Exception as e:problem('native',e)
+    snapshot=hub.api('sessions')
+    if snapshot.get('has_more'):raise RuntimeError('incomplete session snapshot')
+    sessions={r['machine_id']+'/'+r['session_id']:r for r in snapshot['sessions']
+              if r.get('manager',hub.manager)==hub.manager and not any(r.get(k)for k in
+              ('is_subagent','assistant','deleted','started_by_persona','folded_under'))}
+    # An owner can unlink or close a direct task without losing its previous
+    # receipts. Never silently restore that binding or assign a new worker.
+    tasks=hub.api('todos')['todos']
+    active={t['id']:t for t in tasks if t.get('manager',hub.manager)==hub.manager
+            and not t.get('cancelled_at') and not t.get('done_at')}
+    candidates=[]
+    for key,binding in tracked.items():
+        session=sessions.get(key)
+        parent=active.get(binding.get('tid'))
+        if not session or not parent or key in hub.cfg.get('exclude',[]):continue
+        mid,sid=key.split('/',1)
+        if mid not in hub.cfg['machines'] or not safe(sid) or not safe(mid):continue
+        if not any(a.get('machine_id')==mid and a.get('session_id')==sid and
+                   not a.get('released_at') and not a.get('dismissed_at') for a in parent.get('agents')or[]):
+            if not binding.get('readonly'):continue
+        cursor=cursors.get(key,{})
+        changed=session.get('updated_at','')
+        if changed and stamp(changed)<cutoff:continue
+        unchanged=changed and cursor.get('updated')==changed
+        if unchanged and now.timestamp()-cursor.get('checked',0)<300:continue
+        candidates.append((cursor.get('checked',0), key, parent, changed))
+    for checked,key,parent,changed in sorted(candidates):
+        if time.monotonic()-started>budget:
+            counts['deferred']+=1
+            continue
+        try:
+            prev=cursors.get(key,{})
+            old=prev.get('seq',0)
+            items,seq=collect_items(hub,key,old,cutoff)
+            if not items:continue
+            for r in direct_results(hub.manager,key,parent['title'],items,labels):
+                if stamp(r['at'])<cutoff:continue
+                r.update(parent=parent['id'],attach=True)
+                submit(r,'turns')
+            cursors[key]=dict(seq=seq,updated=changed,checked=now.timestamp())
+            save()
+        except Exception as e:problem(key,e)
+    return counts

@@ -1890,6 +1890,7 @@ func (s *Service) todoRoutes() {
 	// PUT /api/v1/todos/{id}/agents/{mid}/{sid}: link existing agent
 	installTaskAgentClaim(s)
 	installTaskCriterionReviews(s)
+	installTaskResultReceipt(s)
 	s.handleTodoAndTask("PUT /api/v1/todos/{id}/agents/{mid}/{sid}", assistantwire.RouteTaskBindAgent, func(w http.ResponseWriter, r *http.Request) {
 		if !todoWriter(r) {
 			apierr.Write(w, http.StatusForbidden, errors.New("read-only role cannot modify todos"))

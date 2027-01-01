@@ -19,6 +19,7 @@ import { WorkbenchComposer } from "./WorkbenchComposer";
 import { WorkbenchAnswer } from "./WorkbenchAnswer";
 import { WorkbenchReview } from "./WorkbenchReview";
 import { RequestLink, useWorkbenchRequests } from "./WorkbenchRequests";
+import { resultInfo, WorkbenchResult } from "./WorkbenchResult";
 import { WorkbenchThread } from "./WorkbenchThread";
 import { WorkbenchContexts } from "./WorkbenchContexts";
 import { WorkbenchMonitors } from "./WorkbenchMonitors";
@@ -256,6 +257,7 @@ function WorkItem({ row, owner, onAnswered, onSkip, onRefresh }: {
     return () => controller.abort();
   }, [row, owner, attempt]);
   const task = detail?.task;
+  const result = resultInfo(detail?.links);
   const review = task?.ask?.outcome !== "decide" && (task?.phase === "pending_review" ||
     task?.supervision?.state === "pending_review" || task?.supervision?.state === "user_check");
   const summary = detail?.recap?.summary || detail?.rounds?.find(r => r.summary)?.summary || task?.notes;
@@ -278,7 +280,10 @@ function WorkItem({ row, owner, onAnswered, onSkip, onRefresh }: {
         </div>
         {error ? <div role="alert"><p className="mb-3 text-meta text-red">{error}</p>
           <Button onClick={() => setAttempt(x => x + 1)}>{t("tasks-core.refresh")}</Button></div> :
-          !task ? <Spinner /> : <>
+          !task ? <Spinner /> : result && detail && !task.ask && !task.supervision ?
+            <WorkbenchResult key={JSON.stringify([owner,task.manager,task.id,result.version,task.updated_at])}
+              detail={detail} info={result} owner={owner} canWrite={capability.canWrite}
+              onAnswered={onAnswered} onRefresh={() => { setAttempt(x => x+1); onRefresh(); }} /> : <>
             <WorkbenchThread links={detail?.links} />
             {wait && <p className="mb-3 whitespace-pre-wrap text-meta text-ink-2">{wait}</p>}
             {review && task.supervision?.state === "user_check" && <h3 className="wb-heading mb-3">{t("workbench.verify")}</h3>}

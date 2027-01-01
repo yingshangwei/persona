@@ -42,5 +42,20 @@
   "form": "入力が必要です",
   "latest_request": "最近の依頼",
   "earlier_requests": "以前の依頼を表示",
-  "read_only": "読み取り専用"
+  "read_only": "読み取り専用",
+  "delivered_at": "提出 {time}",
+  "source_task": "元のタスク",
+  "source_link": "根拠を確認",
+  "review_note": "選択内容またはコメント",
+  "ack_only": "この項目を確認済みにする",
+  "ack_scope": "この版だけを確認済みにします。ほかの項目はそのままです。",
+  "record_scope": "ここに選択を記録するだけです。実行の依頼は元の会話で送信してください。",
+  "record_choice": "選択内容を記録して閉じる",
+  "comment_only": "コメントのみ保存",
+  "comment": "コメント",
+  "result_followup": "引用して質問",
+  "comment_saved": "コメントを保存しました。未確認のままです。",
+  "receipt_saved": "記録しました",
+  "result_stale": "内容が変わりました。更新して確認してください。",
+  "result_unknown": "保存結果が不明です。更新して確認してください。"
 }

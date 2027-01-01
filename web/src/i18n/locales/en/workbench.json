@@ -42,5 +42,20 @@
   "form": "Input requested",
   "latest_request": "Latest request",
   "earlier_requests": "Earlier requests",
-  "read_only": "Read only"
+  "read_only": "Read only",
+  "delivered_at": "Submitted {time}",
+  "source_task": "Source task",
+  "source_link": "View evidence",
+  "review_note": "Your choice or comment",
+  "ack_only": "Mark this item reviewed",
+  "ack_scope": "Only this version is marked read. Other work and decisions stay open.",
+  "record_scope": "Records your choice here only. To request action, send it in the original chat.",
+  "record_choice": "Record my choice",
+  "comment_only": "Comment and keep open",
+  "comment": "Comment",
+  "result_followup": "Draft follow-up",
+  "comment_saved": "Comment saved. Item still open.",
+  "receipt_saved": "Review saved",
+  "result_stale": "This item changed. Refresh before reviewing.",
+  "result_unknown": "Save status unknown. Refresh before retrying."
 }

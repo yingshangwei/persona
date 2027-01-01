@@ -64,7 +64,16 @@ class Hub:
     def api(self,path,method='GET',body=None,key=None):
         headers={'Authorization':'Bearer '+self.token,'X-Persona-Manager':self.manager,'Content-Type':'application/json'}
         if key: headers['X-Persona-Op-Id']=key
-        if method!='GET' and not re.fullmatch(r'tasks(?:/[\w.-]+/(?:links|agents/[\w.-]+/[\w.-]+/claim))?',path):
+        # The only allowed edit attaches an independent, human-only result
+        # to its originating task. Never write to an Agent's transcript.
+        if method=='PATCH':
+            if not (isinstance(body,dict) and set(body)=={'part_of'} and
+                    re.fullmatch(r'tasks/todo_[a-zA-Z0-9_-]+',path) and
+                    re.fullmatch(r'todo_[a-zA-Z0-9_-]+',str(body['part_of']))):
+                raise ValueError('not a result attachment')
+        elif method not in ('GET','POST','PUT'):
+            raise ValueError('not an intake method')
+        elif method!='GET' and not re.fullmatch(r'tasks(?:/[\w.-]+/(?:links|agents/[\w.-]+/[\w.-]+/claim))?',path):
             raise ValueError('not an intake write')
         req=urllib.request.Request(self.url+path,headers=headers,method=method,
             data=None if body is None else json.dumps(body).encode())
@@ -211,7 +220,25 @@ def main():
         except BlockingIOError:return
         path=root/'checkpoint.json'
         state=json.loads(path.read_text()) if path.exists() else {}
-        stats=sync(Hub(cfg),state,path,args.apply)
+        hub=Hub(cfg)
+        stats=sync(hub,state,path,args.apply)
+        if cfg.get('reviews',{}).get('enabled'):
+            # Python -I deliberately omits the script directory from sys.path.
+            # Only import the operator-installed sibling, never a user path.
+            import importlib.util
+            spec=importlib.util.spec_from_file_location('workbench_outcomes',Path(__file__).resolve().with_name('outcomes.py'))
+            outcomes=importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(outcomes)
+            receipts=root/'outcomes.json'
+            review_state=json.loads(receipts.read_text()) if receipts.exists() else {}
+            handoffs=root/'backfill.json'
+            seeds=json.loads(handoffs.read_text()) if handoffs.exists() else []
+            try:
+                stats['reviews']=outcomes.scan(hub,state,review_state,lambda:save(receipts,review_state),
+                                               seeds,write=args.apply)
+                stats['errors'].extend(stats['reviews']['errors'])
+            except Exception as exc:
+                stats['errors'].append(['outcomes',type(exc).__name__,getattr(exc,'code',None)])
         stats['checked_at']=dt.datetime.now(UTC).isoformat()
         if args.apply:save(root/'health.json',stats)
         print(json.dumps(stats))

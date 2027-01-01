@@ -42,5 +42,20 @@
   "form": "需要填写",
   "latest_request": "最近交办",
   "earlier_requests": "查看更早的交办",
-  "read_only": "只读"
+  "read_only": "只读",
+  "delivered_at": "交付于 {time}",
+  "source_task": "来源任务",
+  "source_link": "查看依据",
+  "review_note": "写下你的选择或评论",
+  "ack_only": "仅标记本项已阅",
+  "ack_scope": "只确认看过这份交付，其他任务和待决策项保持原状。",
+  "record_scope": "只记录你的选择，不会执行操作。需要交办时，请到原会话明确发送。",
+  "record_choice": "记录选择并结束本项",
+  "comment_only": "只评论，保留待审",
+  "comment": "评论",
+  "result_followup": "带引用追问",
+  "comment_saved": "评论已保存，仍待你处理。",
+  "receipt_saved": "本项已记录",
+  "result_stale": "本项已经变化，请刷新后重新核对。",
+  "result_unknown": "暂时无法确认保存结果，请先刷新核对。"
 }

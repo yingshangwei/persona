@@ -33,6 +33,7 @@ const (
 	RouteTaskUnsee               = "DELETE /api/v1/tasks/{id}/seen"
 	RouteTaskQuiet               = "PUT /api/v1/tasks/{id}/quiet"
 
+	RouteTaskResultReceipt       = "POST /api/v1/tasks/{id}/result-receipt"
 	RouteTaskCriterionReviews    = "GET /api/v1/tasks/{id}/criterion-reviews"
 	RouteTaskReviewCriterion     = "POST /api/v1/tasks/{id}/criterion-reviews"
 	RouteTaskBindingCapabilities = "GET /api/v1/tasks/agent-binding/capabilities"
@@ -60,7 +61,7 @@ var TaskWriteRoutes = []string{
 	RouteTaskRetry, RouteTaskStartAnswer, RouteTaskDecisionDismiss, RouteTaskDecisionUndoDismiss, RouteTaskAnswerAsk,
 	RouteTaskDecisionLater, RouteTaskUndoDecisionLater,
 	RouteTaskListDecisions, RouteTaskRecordDecision, RouteTaskEditDecision, RouteTaskSeen, RouteTaskUnsee, RouteTaskQuiet,
-	RouteTaskCriterionReviews, RouteTaskReviewCriterion,
+	RouteTaskCriterionReviews, RouteTaskReviewCriterion, RouteTaskResultReceipt,
 	RouteTaskBindingCapabilities, RouteTaskClaimAgent, RouteTaskBindAgent, RouteTaskUnbindAgent, RouteTaskListHandoffs, RouteTaskHandoff,
 	RouteTaskListGates, RouteTaskAddGate, RouteTaskSatisfyGate, RouteTaskRemoveGate,
 	RouteTaskListLinks, RouteTaskUpdateLink, RouteTaskPatchLink, RouteTaskAddLink, RouteTaskRemoveLink, RouteTaskPutExternalRun, RouteTaskClearExternalRun,
