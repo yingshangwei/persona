@@ -13,8 +13,7 @@ import subprocess
 import time
 import uuid
 from pathlib import Path
-from urllib.error import HTTPError
-from urllib.parse import quote, urlsplit
+from urllib.parse import urlsplit
 
 UTC = dt.timezone.utc
 REF = 'workbench-result/v1/'
@@ -30,6 +29,43 @@ TEST_ONLY = re.compile(r'^(?:BOTMUX_NO_REPLY|NO_REPLY|HEARTBEAT_OK|WB-[A-Z-]+-OK
 # They are untrusted text, never commands or executable instructions.
 MARKER = re.compile(r'^\s*\[(?:result|delivery|交付|完成|待决策|decision)\]\s*(.+?)\s*$',re.I|re.M)
 WORK_ID = re.compile(r'(?<![\w-])todo_[a-zA-Z0-9_-]+')
+READY = re.compile(r'已(?:交付|合入|出表|建好|补完|写完|写齐|完成|发布|提交|生成|查完|修好|验证|上线|部署|通过|更新)|查完了|写好了|做好了|换成只看|(?:MR|表格?|图|报告|方案|文档)\s*(?:已)?(?:提好|做好|写好|完成|修好|建好|补齐)了?|(?:^|\s)(?:delivered|completed|shipped|deployed|finished|merged|implemented|verified|fixed|passed)\b',re.I)
+WAITING = re.compile(r'已提交(?:查询|申请并等)|提交查询|(?:暂未|尚未|还没|没有|并未|未能)(?:完成|修复|交付|出数)|还在(?:等|核|验证|处理|跑|查|复判|测试)|还没提|没查完|安排.{0,4}去跑|等.{0,8}出数|现在请.{0,24}(?:试读|复核)|not (?:yet )?(?:done|completed|finished)|still (?:checking|working|waiting)',re.I)
+FINDING = re.compile(r'最终建议|最推荐|建议优先|推荐方案|核对了|经核实|结论如下|查到的原因|the recommendation is|final recommendation',re.I)
+LIST_HEAD = re.compile(r'^(?:[-*+]\s+|\d+[.、)]\s*|#{1,4}\s+)',re.M)
+
+def outside_examples(text):
+    # Examples of the handoff syntax in code blocks are not deliveries.
+    fence=None
+    for line in text.splitlines():
+        prefix=line.lstrip()[:3]
+        if prefix in ('~~~',chr(96)*3):
+            if fence==prefix:fence=None
+            elif not fence:fence=prefix
+            continue
+        if not fence:yield line
+
+def useful_sections(text):
+    """Split an enumerated handoff only where the bullets themselves identify
+    separate deliverables or choices. Keep evidence and tables with their text.
+    """
+    starts=list(LIST_HEAD.finditer(text))
+    if len(starts)<2 or len(starts)>24:return []
+    parts=[]
+    for i,hit in enumerate(starts):
+        end=starts[i+1].start() if i+1<len(starts) else len(text)
+        section=text[hit.end():end].strip()
+        if not section:continue
+        header=section.splitlines()[0].strip('*# ')
+        if not header or len(header)>280:continue
+        choice=bool(PROMPT.search(header))
+        done=bool(READY.search(header)) and not (WAITING.search(header) or ONGOING.search(header))
+        if choice or done:parts.append(('section-'+str(i),section,True,choice))
+    # A single result mixed with progress should still be reviewed. A single
+    # action in a list of supporting evidence needs the entire surrounding text.
+    if len(parts)>=2 or (parts and (WAITING.search(text) or ONGOING.search(text))):
+        return parts
+    return []
 def safe(v):
     return isinstance(v,str) and v not in ('.','..') and bool(KEY.fullmatch(v))
 
@@ -68,7 +104,7 @@ def final_items(items):
         kind=item.get('kind')
         if item.get('role')=='assistant' and kind=='text':
             last=item
-            if item.get('phase') in ('final','final_answer') or MARKER.search(str(item.get('text',''))):
+            if item.get('phase') in ('final','final_answer') or MARKER.search('\n'.join(outside_examples(str(item.get('text',''))))):
                 if item.get('id') and item['id'] not in yielded:
                     yielded.add(item['id']);yield item
         elif kind=='turn_duration':
@@ -81,23 +117,43 @@ def final_items(items):
 def fragments(text):
     markers=list(MARKER.finditer(text))
     if not markers:
+        # A finished report and a request for action in the same reply have
+        # different owners and must be independently dismissible.
+        for hit in PROMPT.finditer(text):
+            start=text.rfind('\n',0,hit.start())+1
+            if start<=0 or hit.start()-start>18:continue
+            result=text[:start].strip()
+            if not READY.search(WAITING.sub('',result)):continue
+            tail=text[start:].strip()
+            sections=useful_sections(result)
+            if sections:
+                yield from sections
+            else:
+                yield 'body',result,False,False
+            yield 'question',tail,True,True
+            return
+        sections=useful_sections(text)
+        if sections:
+            yield from sections
+            return
         yield 'body',text,False,False
         return
     for i,m in enumerate(markers):
         part=text[m.start():markers[i+1].start() if i+1<len(markers) else len(text)]
         yield str(i),part,True, bool(re.match(r'\s*\[(?:decision|待决策)\]',part,re.I))
 
-def direct_results(scope,source,title,items,labels):
+def direct_results(scope,source,title,items,labels,parents=()):
     for item in final_items(items):
         body=item.get('text')
         if not isinstance(body,str) or not body.strip() or TEST_ONLY.match(body.strip()):continue
         if not item.get('id') or not item.get('ts'):continue
-        for slot,part,declared,explicit_decision in fragments(body.strip()):
+        for slot,part,declared,explicit_decision in fragments('\n'.join(outside_examples(body)).strip()):
             decision=explicit_decision or (not declared and bool(PROMPT.search(part)))
-            done=bool(PRODUCT.search(part))
+            done=bool(PRODUCT.search(part) or READY.search(part))
             if not declared and not decision:
                 if PROGRESS.match(part) and not done:continue
-                if ONGOING.search(part) and not re.search(r'交付|已上线|已完成|已发布|定稿|已修复',part):continue
+                if WAITING.search(part) or ONGOING.search(part):
+                    if not (READY.search(WAITING.sub('',part)) or FINDING.search(part)):continue
                 if not done and len(part)<80:continue
             # A second task named explicitly is independent even in the same reply.
             # Without such an identity, do not guess the latest user utterance.
@@ -106,10 +162,16 @@ def direct_results(scope,source,title,items,labels):
             summary=excerpt(part,1100)
             if not summary:summary=labels['hidden']
             verb=labels['decision'] if decision else labels['review']
-            head=caption if len(caption)>=6 else title[:56]
-            yield dict(key=identity(scope,'item',mid,sid,item['id'],slot),
+            head=caption if len(caption)>=6 else (excerpt(title,56) or labels['hidden'])
+            result=dict(key=identity(scope,'item',mid,sid,item['id'],slot),
                 title=(verb+' · '+head)[:95],notes=summary,at=item['ts'],
                 machine=mid,session=sid,item=item['id'],kind='decision' if decision else 'delivery')
+            named=set(WORK_ID.findall(part))
+            if not named and len(parents)==1:
+                result.update(parent=next(iter(parents)),attach=True)
+            elif len(named)==1 and named.issubset(parents):
+                result.update(parent=next(iter(named)),attach=True)
+            yield result
 
 def collect_items(hub,key,last_seq,floor,max_pages=12):
     """Catch up to the previous sequence, merging pages oldest first.
@@ -147,7 +209,7 @@ def native_rows(hub,since):
     sql="""select json_build_object('id', t.id, 'title', left(t.title,300), 'at', t.done_at,
             'reason',left(t.done_reason,700),'epoch',t.reopen_epoch)
         from todos t where t.done_at >= :'since' and t.done_by in ('review','auto','reported')
-        and coalesce(t.audience,'') <> 'human' and t.item_type <> 'personal'
+        and coalesce(t.audience,'') <> 'human' and coalesce(t.item_type,'task') <> 'personal'
         and coalesce(t.waiting_on,'') not like 'workbench-result/%'
         and coalesce(t.start_error,'')='' and coalesce(t.merged_into,'')=''
         and not exists(select 1 from todo_supervision s where s.todo_id=t.id and
@@ -294,20 +356,25 @@ def scan(hub, tracked, state, save_checkpoint, seeds=(), *, write=False, now=Non
     candidates=[]
     for key,binding in tracked.items():
         session=sessions.get(key)
-        parent=active.get(binding.get('tid'))
-        if not session or not parent or key in hub.cfg.get('exclude',[]):continue
+        if not session or key in hub.cfg.get('exclude',[]):continue
         mid,sid=key.split('/',1)
         if mid not in hub.cfg['machines'] or not safe(sid) or not safe(mid):continue
-        if not any(a.get('machine_id')==mid and a.get('session_id')==sid and
-                   not a.get('released_at') and not a.get('dismissed_at') for a in parent.get('agents')or[]):
-            if not binding.get('readonly'):continue
+        parents={}
+        for tid in (binding.get('sources') or [binding.get('tid')]):
+            parent=active.get(tid)
+            if not parent:continue
+            bound=any(a.get('machine_id')==mid and a.get('session_id')==sid and
+                      not a.get('released_at') and not a.get('dismissed_at') for a in parent.get('agents')or[])
+            if bound or (binding.get('readonly') and tid==binding.get('tid')):
+                parents[tid]=parent
+        if not parents:continue
         cursor=cursors.get(key,{})
         changed=session.get('updated_at','')
         if changed and stamp(changed)<cutoff:continue
         unchanged=changed and cursor.get('updated')==changed
         if unchanged and now.timestamp()-cursor.get('checked',0)<300:continue
-        candidates.append((cursor.get('checked',0), key, parent, changed))
-    for checked,key,parent,changed in sorted(candidates):
+        candidates.append((cursor.get('checked',0), key, parents, changed))
+    for checked,key,parents,changed in sorted(candidates):
         if time.monotonic()-started>budget:
             counts['deferred']+=1
             continue
@@ -316,9 +383,9 @@ def scan(hub, tracked, state, save_checkpoint, seeds=(), *, write=False, now=Non
             old=prev.get('seq',0)
             items,seq=collect_items(hub,key,old,cutoff)
             if not items:continue
-            for r in direct_results(hub.manager,key,parent['title'],items,labels):
+            title=next(iter(parents.values()))['title'] if len(parents)==1 else labels['label']
+            for r in direct_results(hub.manager,key,title,items,labels,parents):
                 if stamp(r['at'])<cutoff:continue
-                r.update(parent=parent['id'],attach=True)
                 submit(r,'turns')
             cursors[key]=dict(seq=seq,updated=changed,checked=now.timestamp())
             save()

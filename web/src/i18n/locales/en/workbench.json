@@ -57,5 +57,14 @@
   "comment_saved": "Comment saved. Item still open.",
   "receipt_saved": "Review saved",
   "result_stale": "This item changed. Refresh before reviewing.",
-  "result_unknown": "Save status unknown. Refresh before retrying."
+  "result_unknown": "Save status unknown. Refresh before retrying.",
+  "original_item": "View original reply",
+  "inbox_filter": "Filter inbox",
+  "filter_any": "All",
+  "filter_reviews": "Reviews",
+  "filter_decisions": "Decisions",
+  "find_item": "Search tasks and deliveries",
+  "no_matches": "No matching items.",
+  "matching": "{count} matches · {total} total",
+  "matching_page": "{count} matches loaded · {total} total"
 }

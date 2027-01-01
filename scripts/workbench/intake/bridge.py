@@ -148,11 +148,23 @@ def sync(hub,state,path,write=False):
         bound=links.get(k,set())
         prior=state.get(name,{})
         if len(bound)>1:
-            stats['errors'].append([sid[:8],'multiple_owners']);continue
+            # The session can carry several jobs. Never guess which one owns
+            # a question. The outcome reader can route an explicit reference
+            # to one of these live jobs without rebinding the conversation.
+            if not all(SAFE_ID.fullmatch(x) and x not in ('.','..') for x in bound):
+                stats['errors'].append([sid[:8],'invalid_owner']);continue
+            shared={'sources':sorted(bound),'rev':rev,'count':data['count']}
+            if prior==shared:
+                stats['unchanged']+=1
+            elif write:
+                state[name]=shared
+                save(path,state)
+                stats['reference']+=1
+            continue
         tid=next(iter(bound),None)
         if tid and prior.get('tid')==tid and prior.get('rev')==rev and prior.get('claimed'):
             stats['unchanged']+=1;continue
-        if not tid and (prior.get('claimed') or k in used):
+        if not tid and (prior.get('claimed') or prior.get('sources') or k in used):
             # A manual unlink, retirement or closure is authoritative.
             stats['skipped']+=1;continue
         readonly = reference_only(s)

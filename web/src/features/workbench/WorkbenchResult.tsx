@@ -34,6 +34,7 @@ export function resultInfo(links?: TaskLinkRecord[]): ResultInfo | undefined {
   };
   if (safeKey(m.machine) && safeKey(m.session)) {
     info.machine = m.machine; info.session = m.session;
+    if (typeof m.item === "string" && /^[a-zA-Z0-9_-][a-zA-Z0-9_.:-]{0,191}(?:#\d{1,8})?$/.test(m.item)) info.item = m.item;
   }
   if (safeKey(m.parent)) info.parent = m.parent;
   if (typeof m.source === "string" && m.source.length <= 150) info.source = m.source;
@@ -102,7 +103,8 @@ export function WorkbenchResult({detail, info, owner, canWrite, onRefresh, onAns
       {info.parent && <button className="wb-highlight hover:underline" type="button"
         onClick={() => navigate({name:"tasks", id:info.parent, manager:task.manager})}>{t("workbench.source_task")}</button>}
       {info.session && info.machine && <button className="wb-highlight hover:underline" type="button"
-        onClick={() => navigate({name:"session",mid:info.machine!,sid:info.session!})}>{t("workbench.original")}</button>}
+        onClick={() => navigate({name:"session",mid:info.machine!,sid:info.session!,
+          ...(info.item && {view:"chat",at:info.item})})}>{t(info.item ? "workbench.original_item":"workbench.original")}</button>}
     </div>
     <p className="whitespace-pre-wrap text-sm leading-6">{task.notes}</p>
     {info.url && <a className="wb-highlight inline-block underline" href={info.url} target="_blank" rel="noreferrer noopener">

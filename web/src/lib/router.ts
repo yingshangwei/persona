@@ -268,8 +268,11 @@ export function parse(path: string, search = "", hash = ""): Route {
     return state ? { name: "extension", extension: p[1], ui: p[2], state } : { name: "extension", extension: p[1], ui: p[2] };
   }
   if (p[0] === "workbench" && !p[1]) {
-    const manager = new URLSearchParams(search).get("manager")?.trim();
-    return { name: "tasks", workbench: true, ...(manager && { manager }) };
+    const query = new URLSearchParams(search);
+    const manager = query.get("manager")?.trim();
+    const id = query.get("id");
+    return { name: "tasks", workbench: true, ...(manager && { manager }),
+      ...(id && /^todo_[a-zA-Z0-9_-]{1,150}$/.test(id) && { id }) };
   }
   if (p[0] === "tasks") {
     return { name: "tasks", ...taskAddress(new URLSearchParams(search), p[1]) };
@@ -411,6 +414,7 @@ export function routePath(r: Route): string {
     case "tasks": {
       const q = new URLSearchParams();
       writeTaskScope(q, r);
+      if (r.workbench && r.id) q.set("id", r.id);
       const query = q.toString();
       if (r.workbench) return query ? "/workbench?" + query : "/workbench";
       return `/tasks${r.id ? `/${encodeURIComponent(r.id)}` : ""}${query ? `?${query}` : ""}`;

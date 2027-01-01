@@ -57,5 +57,14 @@
   "comment_saved": "评论已保存，仍待你处理。",
   "receipt_saved": "本项已记录",
   "result_stale": "本项已经变化，请刷新后重新核对。",
-  "result_unknown": "暂时无法确认保存结果，请先刷新核对。"
+  "result_unknown": "暂时无法确认保存结果，请先刷新核对。",
+  "original_item": "查看原回复",
+  "inbox_filter": "按处理方式筛选",
+  "filter_any": "全部",
+  "filter_reviews": "待审阅",
+  "filter_decisions": "待决定",
+  "find_item": "搜索任务或交付",
+  "no_matches": "没有匹配项。",
+  "matching": "符合 {count} 项 · 共 {total} 项",
+  "matching_page": "已加载中符合 {count} 项 · 共 {total} 项"
 }

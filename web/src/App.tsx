@@ -840,7 +840,7 @@ function Shell({ onSignIn }: { onSignIn: () => void }) {
       break;
     case "tasks":
       main = route.workbench
-        ? <Workbench manager={route.manager} onToggleSidebar={toggle} />
+        ? <Workbench manager={route.manager} item={route.id} onToggleSidebar={toggle} />
         : route.conversation || route.direction
         ? <ScopedTasksPage route={route} onToggleSidebar={toggle} />
         : <TasksBasicPage selectedId={route.id} manager={route.manager} onToggleSidebar={toggle} />;

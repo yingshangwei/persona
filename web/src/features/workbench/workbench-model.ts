@@ -3,6 +3,12 @@ import { taskCompositeKey } from "../tasks/cache";
 
 export type View = "needs_you" | "active" | "closed" | "contexts" | "monitors";
 export type ListView = Exclude<View, "monitors" | "contexts">;
+export type InboxFilter = "any" | "reviews" | "decisions";
+
+export function filterInbox(rows: TaskSummary[], filter: InboxFilter) {
+  if (filter === "any") return rows;
+  return rows.filter(row => (row.phase === "pending_review") === (filter === "reviews"));
+}
 
 export function keyFor(task: Pick<TaskSummary, "id" | "manager">) {
   return taskCompositeKey(task.manager, task.id);

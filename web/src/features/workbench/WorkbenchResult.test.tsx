@@ -90,6 +90,10 @@ it("blocks stale account writes and read-only writes",async()=>{
 });
 it("rejects mismatched or duplicate content, unsafe links and invalid targets",()=>{
   expect(resultInfo([link,link])).toBeUndefined();
+  const source = (item: string) => resultInfo([{...link,meta:{...(link.meta as object),item}}]);
+  expect(source("reply-123#0")?.item).toBe("reply-123#0");
+  expect(source("../another?view=term")?.item).toBeUndefined();
+  expect(source("reply#0&view=term")?.item).toBeUndefined();
   expect(resultInfo([{...link,source_extension:"another"}])).toBeUndefined();
   expect(resultInfo([{...link,external_ref:"bad"}])).toBeUndefined();
   const bad=resultInfo([{...link,url:"javascript:alert(1)",meta:{...(link.meta as object),session:"../elsewhere"}}])!;

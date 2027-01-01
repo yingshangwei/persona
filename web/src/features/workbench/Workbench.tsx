@@ -23,7 +23,7 @@ import { resultInfo, WorkbenchResult } from "./WorkbenchResult";
 import { WorkbenchThread } from "./WorkbenchThread";
 import { WorkbenchContexts } from "./WorkbenchContexts";
 import { WorkbenchMonitors } from "./WorkbenchMonitors";
-import { appendRows, keyFor, nextKey, type ListView, type View } from "./workbench-model";
+import { appendRows, filterInbox, keyFor, nextKey, type InboxFilter, type ListView, type View } from "./workbench-model";
 
 import "./workbench.css";
 
@@ -31,15 +31,17 @@ const Detail = lazy(() => import("../../views/tasks/TaskDetailView").then(m => (
 
 interface Props {
   manager?: string;
+  item?: string;
   onToggleSidebar?: () => void;
 }
 
 interface Context {
   manager: string;
   owner: string;
+  item?: string;
 }
 
-export function Workbench({ manager, onToggleSidebar }: Props) {
+export function Workbench({ manager, item, onToggleSidebar }: Props) {
   const narrow = useMedia(NARROW);
   useEffect(() => {
     if (narrow) return;
@@ -69,7 +71,7 @@ export function Workbench({ manager, onToggleSidebar }: Props) {
           <Icon name="list" size={16} />{t("workbench.tasks_home")}
         </button>
       </header>
-      {target ? <Workspace key={JSON.stringify([owner, target])} owner={owner} manager={target} /> : <Spinner />}
+      {target ? <Workspace key={JSON.stringify([owner, target, item])} owner={owner} manager={target} item={item} /> : <Spinner />}
     </div>
   );
 }
@@ -99,11 +101,16 @@ function Workspace(ctx: Context) {
 }
 
 type List = { rows: TaskSummary[]; next?: string; count: number };
-function WorkList({ owner, manager, view }: Context & { view: ListView }) {
+function WorkList({ owner, manager, view, item }: Context & { view: ListView }) {
   const narrow = useMedia(ONE_PANE);
   const [list, setList] = useState<List>();
+  const [filter, setFilter] = useState<InboxFilter>("any");
+  const [search, setSearch] = useState("");
+  const [query, setQuery] = useState("");
+  const linked = useRef(view === "needs_you" ? item : undefined);
   const [focus, setFocus] = useState<string>();
   const [opened, setOpened] = useState(false);
+  const queue = useRef<HTMLDivElement>(null);
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
   const active = useRef<AbortController | null>(null);
@@ -114,13 +121,26 @@ function WorkList({ owner, manager, view }: Context & { view: ListView }) {
     setBusy(true);
     setError(undefined);
     try {
-      const reply = await listTasks({ owner, manager, filter: view, limit: 50, cursor: page?.next, signal: controller.signal });
+      const reply = await listTasks({ owner, manager, filter: view, search:query, limit: 100, cursor: page?.next, signal: controller.signal });
       if (controller.signal.aborted || owner !== credentialOwner() || reply.notModified) return;
       const { tasks, counts, next_cursor } = reply.data;
       const rows = appendRows(page?.rows ?? [], tasks, manager);
       const count = view === "active" ? counts.open : view === "closed" ? counts.closed : counts.needs_you;
       setList({ rows, count, next: next_cursor && next_cursor !== page?.next ? next_cursor : undefined });
-      setFocus(old => rows.some(row => keyFor(row) === old) ? old : rows[0] && keyFor(rows[0]));
+      if (linked.current) {
+        const target = rows.find(row => row.id === linked.current);
+        if (!target) {
+          // A closed item or a receipt beyond the first page must never open
+          // the first unrelated approval in its place.
+          navigate({name:"tasks", manager, id:linked.current},true);
+          return;
+        }
+        setFocus(keyFor(target));
+        setOpened(true);
+        linked.current = undefined;
+      } else {
+        setFocus(old => rows.some(row => keyFor(row) === old) ? old : undefined);
+      }
     } catch (e) {
       if (!controller.signal.aborted) setError(errorText(e));
     } finally {
@@ -129,7 +149,12 @@ function WorkList({ owner, manager, view }: Context & { view: ListView }) {
         setBusy(false);
       }
     }
-  }, [manager, owner, view]);
+  }, [manager, owner, view, query]);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setQuery(search.trim()), 200);
+    return () => window.clearTimeout(timer);
+  }, [search]);
 
   useEffect(() => {
     void load();
@@ -152,11 +177,20 @@ function WorkList({ owner, manager, view }: Context & { view: ListView }) {
     };
   }, [load, manager]);
 
-  const rows = list?.rows ?? [];
-  const requests = useWorkbenchRequests(manager, rows, view === "needs_you");
-  const hasSessions = requests.standalone.length > 0;
-  const selected = rows.find(row => keyFor(row) === focus);
-  const next = focus && nextKey(rows, focus);
+  const all = list?.rows ?? [];
+  const rows = filterInbox(all, filter);
+  const requests = useWorkbenchRequests(manager, all, view === "needs_you");
+  const hasSessions = requests.standalone.length > 0 && filter !== "reviews" && !query;
+  const selected = rows.find(row => keyFor(row) === focus) ?? rows[0];
+  const next = selected && nextKey(rows, keyFor(selected));
+  const filtered = filter !== "any" || !!query;
+  useEffect(() => {
+    if (selected && keyFor(selected) !== focus) setFocus(keyFor(selected));
+  }, [selected, focus]);
+  useEffect(() => {
+    const row = queue.current?.querySelector('[aria-current="true"]');
+    row?.scrollIntoView?.({block:"nearest"});
+  }, [focus, narrow]);
   const pick = (row: TaskSummary) => {
     setFocus(keyFor(row));
     setOpened(true);
@@ -171,17 +205,31 @@ function WorkList({ owner, manager, view }: Context & { view: ListView }) {
       {!detailVisible && (
         <div className="wb-rail wb-queue flex min-h-0 min-w-0 shrink-0 flex-col border-r bg-surface">
           <div className="flex shrink-0 items-center justify-between gap-2 px-4 py-3">
-            <h2 className="text-base font-semibold">{list ? t(view === "needs_you" ? "workbench.remaining" : "workbench.count", { count: list.count }) : t(`workbench.${view}`)}</h2>
+            <h2 className="text-base font-semibold">{list && filtered
+              ? t(list.next ? "workbench.matching_page" : "workbench.matching", { count:rows.length, total:list.count })
+              : list ? t(view === "needs_you" ? "workbench.remaining" : "workbench.count", { count:list.count }) : t(`workbench.${view}`)}</h2>
             <IconButton icon="retry" disabled={busy} label={t("tasks-core.refresh")} onClick={() => void load()} />
           </div>
-          <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-3">
+          {view === "needs_you" && <div className="shrink-0 space-y-2 px-3 pb-2">
+            <div role="group" aria-label={t("workbench.inbox_filter")} className="wb-filters">
+              {(["any","reviews","decisions"] as const).map(value =>
+                <button key={value} type="button" aria-pressed={value === filter}
+                  onClick={() => { setFilter(value); setOpened(false); }}>
+                  {t(`workbench.filter_${value}`)}
+                </button>)}
+            </div>
+            <input type="search" value={search} onChange={e=>{setSearch(e.target.value);setOpened(false);}}
+              className="w-full rounded-control border border-line bg-surface px-3 py-2 text-meta"
+              placeholder={t("workbench.find_item")} aria-label={t("workbench.find_item")} />
+          </div>}
+          <div ref={queue} className="min-h-0 flex-1 overflow-y-auto px-3 pb-3" key={JSON.stringify([query,filter])}>
             {error && <p role="alert" className="break-words p-2 text-label text-red">{error}</p>}
             {busy && !list && <Spinner />}
             {hasSessions && <section className="mb-2 border-b border-line pb-2">
               <h3 className="px-3 py-1 text-label font-medium text-ink-2">{t("workbench.session_requests")}</h3>
               {requests.standalone.map(item => <RequestLink key={item.key} card={item.card} />)}
             </section>}
-            {list && !rows.length && !hasSessions && !error && <p className="p-3 text-meta text-ink-2">{t("workbench.empty")}</p>}
+            {list && !rows.length && !hasSessions && !error && <p className="p-3 text-meta text-ink-2">{t(filtered ? "workbench.no_matches":"workbench.empty")}</p>}
             {rows.map(row =>
               <Fragment key={keyFor(row)}>
               <button type="button" onClick={() => pick(row)}
@@ -205,8 +253,8 @@ function WorkList({ owner, manager, view }: Context & { view: ListView }) {
       )}
       {!narrow && list && !rows.length && !error && <div className="m-auto space-y-2 text-center">
         <span className="wb-highlight inline-flex rounded-full bg-inset p-3"><Icon name={hasSessions ? "hand" : "check"} size={24}/></span>
-        <p className="text-base font-semibold">{hasSessions ? t("workbench.session_requests") : t(view === "needs_you" ? "workbench.caught_up" : "workbench.empty")}</p>
-        <p className="text-meta text-ink-2">{t(hasSessions ? "workbench.open_request" : "workbench.new_hint")}</p>
+        <p className="text-base font-semibold">{hasSessions ? t("workbench.session_requests") : t(filtered ? "workbench.no_matches" : view === "needs_you" ? "workbench.caught_up" : "workbench.empty")}</p>
+        {!filtered && <p className="text-meta text-ink-2">{t(hasSessions ? "workbench.open_request" : "workbench.new_hint")}</p>}
       </div>}
       {selected && (!narrow || opened) && (
         <div key={keyFor(selected)} className="min-w-0 flex-1 overflow-y-auto">

@@ -72,6 +72,74 @@ class OutcomeTests(unittest.TestCase):
     def scan(self,seeds=(),rows=(),write=True):
         with patch.object(o,'native_rows',return_value=rows):
             return o.scan(self.hub,TRACKED,self.state,lambda:None,seeds,write=write,now=self.clock)
+    def test_two_live_jobs_finish_reverse_order_without_cross_claim(self):
+        self.hub.tasks['todo_other']=dict(id='todo_other',manager='assistant',agents=[SOURCE],title='Other',phase='working')
+        shared={SESSION:dict(sources=['todo_parent','todo_other'],rev='r1')}
+        self.hub.rows=events(1,'[delivery] todo_other Results of second job')[:1]
+        with patch.object(o,'native_rows',return_value=[]):
+            run=lambda:o.scan(self.hub,shared,self.state,lambda:None,write=True,now=self.clock)
+            self.assertEqual(run()['published'],1)
+            self.hub.rows+=events(3,'[delivery] todo_parent First job finished\n[decision] Choose a date')
+            self.hub.sessions[0]['updated_at']='2027-01-01T09:02:00Z'
+            self.assertEqual(run()['published'],2)
+            self.assertEqual(run()['published'],0)
+        self.assertEqual([self.hub.tasks['todo_'+str(i)].get('part_of') for i in range(3)],
+                         ['todo_other','todo_parent',None])
+        self.assertEqual(self.hub.links['todo_2'][0]['meta']['session'],'first')
+        self.assertTrue(all(self.hub.tasks[t]['phase']=='working' for t in ('todo_parent','todo_other')))
+    def test_explicit_reference_cannot_attach_to_unrelated_task(self):
+        self.hub.rows=events(1,'[result] todo_foreign Test report')
+        self.assertEqual(1,self.scan()['published'])
+        self.assertNotIn('part_of',self.hub.tasks['todo_0'])
+        self.assertNotIn('parent',self.hub.links['todo_0'][0]['meta'])
+    def test_list_can_contain_two_deliverables_a_question_and_one_pending_job(self):
+        self.hub.rows=events(1,'Work report\n- Report B completed\n- Report A still running\n- Patch C verified\n- Please confirm the date')
+        self.assertEqual(self.scan()['published'],3)
+        self.assertEqual([self.hub.tasks['todo_'+str(i)]['waiting_kind'] for i in range(3)],
+                         ['owner_action','owner_action','owner_decision'])
+        self.assertTrue(all('running' not in self.hub.tasks[id]['notes'] for id in self.hub.created.values()))
+    def test_new_short_result_while_another_job_remains_in_progress(self):
+        self.hub.rows=events(3,'- B 已完成，见附表\n- A 还在跑，核实后再同步。')
+        self.assertEqual(self.scan()['published'],1)
+        self.assertEqual('B 已完成，见附表',self.hub.tasks['todo_0']['notes'])
+    def test_progress_with_false_positives_is_not_a_delivery(self):
+        self.hub.rows=events(1,'Work not completed. Still checking.')+events(3,'已提交查询，还在等数据。')
+        self.assertEqual(self.scan()['published'],0)
+    def test_distinct_decision_after_a_delivery(self):
+        self.hub.rows=events(1,'报告已完成，数据已核对。'+'\n\n**需要你确认** 下一步是否发布。')
+        self.assertEqual(self.scan()['published'],2)
+        self.assertEqual(['owner_action','owner_decision'],[self.hub.tasks['todo_'+str(n)]['waiting_kind'] for n in range(2)])
+        self.assertNotIn('发布',self.hub.tasks['todo_0']['notes'])
+    def test_finished_study_can_note_missing_field_test(self):
+        self.hub.rows=events(1,'最终建议优先用已安装的工具。'+('我核对了代码和本机设置，暂时还没有完成特定设备上的实测。'*3))
+        self.assertEqual(self.scan()['published'],1)
+    def test_fenced_examples_never_emit_declared_receipts(self):
+        self.hub.rows=events(1,'~~~\n[delivery] example\n[decision] example\n~~~')
+        self.assertEqual(self.scan()['published'],0)
+    def test_status_only_during_review(self):
+        self.hub.rows=events(1,'还在复判，最终结论回来后再汇报。'+'还在检查另一份材料。'*10)
+        self.assertEqual(self.scan()['published'],0)
+    def test_title_fallback_never_exposes_hidden_secrets(self):
+        self.hub.tasks['todo_parent']['title']='secret hidden'
+        self.hub.rows=events(3,'[delivery] password=example')
+        self.assertEqual(self.scan()['published'],1)
+        self.assertNotIn('secret',self.hub.tasks['todo_0']['title'])
+        self.assertEqual(self.hub.tasks['todo_0']['notes'],LABELS['hidden'])
+    def test_later_turn_is_a_fresh_version_even_if_older_receipt_was_read(self):
+        self.hub.rows=events(1,'[delivery] Updated report')
+        self.scan()
+        self.hub.tasks['todo_0']['done_at']=WHEN
+        self.hub.rows+=events(3,'[delivery] Updated report')
+        self.clock+=dt.timedelta(minutes=8)
+        self.assertEqual(self.scan()['published'],1)
+        self.assertEqual(self.hub.tasks['todo_0']['done_at'],WHEN)
+        self.assertFalse(self.hub.tasks['todo_1'].get('done_at'))
+    def test_legacy_native_rows_with_null_types_are_included(self):
+        self.hub.env={}
+        with patch.object(o.subprocess,'run') as run:
+            run.return_value.stdout=''
+            o.native_rows(self.hub,self.clock)
+            self.assertIn("coalesce(t.item_type,'task') <> 'personal'",run.call_args.kwargs['input'])
     def test_active_parent_two_out_of_order_results_without_new_user_message(self):
         self.hub.rows=events(1,'[result] B completed before A')
         self.assertEqual(1,self.scan()['published'])

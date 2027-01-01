@@ -235,10 +235,14 @@ class IntakeTest(unittest.TestCase):
         self.assertEqual(self.sync()["skipped"], 1)
         self.assertFalse(self.hub.writes)
 
-    def test_multiple_owners_fail_closed(self):
+    def test_shared_session_tracks_sources_without_claiming_or_writing_to_either(self):
         self.hub.bind("one")
         self.hub.bind("two")
-        self.assertTrue(self.sync()["errors"])
+        self.assertEqual(self.sync()["reference"], 1)
+        self.assertEqual(json.loads(self.path.read_text())[NAME]["sources"], ["one", "two"])
+        self.assertEqual(self.sync()["unchanged"], 1)
+        self.hub.tasks.clear()
+        self.assertEqual(self.sync()["skipped"], 1)
         self.assertFalse(self.hub.writes)
 
     def test_read_errors_block_writes(self):

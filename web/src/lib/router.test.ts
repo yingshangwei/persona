@@ -202,6 +202,8 @@ describe("the Terminal page's address (/shell)", () => {
 it("keeps the workbench distinct from native task links and scoped to its manager", () => {
   expect(parse("/workbench")).toEqual({ name: "tasks", workbench: true });
   expect(routePath(parse("/workbench", "?manager=one"))).toBe("/workbench?manager=one");
+  expect(routePath(parse("/workbench", "?manager=one&id=todo_item"))).toBe("/workbench?manager=one&id=todo_item");
+  expect(parse("/workbench", "?id=..%2Fother")).toEqual({ name: "tasks", workbench: true });
   expect(routePath(parse("/tasks"))).toBe("/tasks");
   expect(parse("/workbench/other").name).toBe("not-found");
 });

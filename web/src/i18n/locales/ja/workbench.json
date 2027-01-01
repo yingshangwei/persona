@@ -57,5 +57,14 @@
   "comment_saved": "コメントを保存しました。未確認のままです。",
   "receipt_saved": "記録しました",
   "result_stale": "内容が変わりました。更新して確認してください。",
-  "result_unknown": "保存結果が不明です。更新して確認してください。"
+  "result_unknown": "保存結果が不明です。更新して確認してください。",
+  "original_item": "元の回答を見る",
+  "inbox_filter": "処理方法で絞り込む",
+  "filter_any": "すべて",
+  "filter_reviews": "確認待ち",
+  "filter_decisions": "判断待ち",
+  "find_item": "タスクや成果物を検索",
+  "no_matches": "該当する項目はありません。",
+  "matching": "一致 {count} 件・全 {total} 件",
+  "matching_page": "読み込み済みのうち {count} 件・全 {total} 件"
 }
