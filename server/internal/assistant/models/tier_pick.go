@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"maps"
+	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -191,10 +192,27 @@ func (s *Component) pickTierCandidateKeeping(ctx context.Context, p *ModelProfil
 			return TierPick{}, err
 		}
 	}
+	configured, resumeAt, routing := continuityRoute(os.Getenv("PERSONA_HOME"), p.ID, name, active, facts, configured, time.Now())
 	list := slices.Clone(configured)
 	pick := TierPick{Profile: p.ID, Active: active, Name: name, description: t.Description, Policy: t.Policy(),
 		Balanced: t.Balanced && t.Policy() == CandidatePolicyPace, Of: len(list), Reason: TierReasonOnly,
 		launchRejected: facts.launchRejected}
+	if routing != "" {
+		pick.Policy, pick.Balanced = CandidatePolicyOrdered, false
+		pick.Args = map[string]any{"workbench_route": routing}
+	}
+	if !resumeAt.IsZero() {
+		now := time.Now()
+		pick.Tier = t.On(list[0])
+		pick.QuotaBlocked = true
+		pick.QuotaNote = capacityRefusal(s.host.Lang(ctx), now, resumeAt)
+		pick.Args["capacity_queued"] = true
+		pick.Args["recovers_at"] = resumeAt.UTC().Format(time.RFC3339)
+		for i, c := range list {
+			pick.Checks = append(pick.Checks, TierCandidateCheck{Index: i, Launcher: c.Launcher, Model: c.Model, QuotaReset: resumeAt, CapacityCooldown: true, Reason: pick.QuotaNote})
+		}
+		return pick, nil
+	}
 	if !rolesEnabled && facts.Launcher != "" && facts.Launcher != list[0].Launcher {
 		pick.Candidate, pick.Bypass = -1, true
 		return pick, nil
@@ -229,7 +247,7 @@ func (s *Component) pickTierCandidateKeeping(ctx context.Context, p *ModelProfil
 		}
 	}
 	avail := s.dispatchAvailability(ctx, facts.Machine, facts.TaskDispatch)
-	if !s.keepTierCandidate(ctx, p, avail, facts.Keep, &pick, list) && (len(t.List()) > 1 || len(facts.launchRejected) > 0) {
+	if !s.keepTierCandidate(ctx, p, avail, facts.Keep, &pick, list) && (len(list) > 1 || len(facts.launchRejected) > 0) {
 		usable := s.chooseTierCandidate(ctx, avail, &pick, list, -1)
 		if !usable && (allTierModelsRejected(pick.Checks) || pick.Candidate < 0) {
 			return TierPick{}, s.tierCandidatesRejected(ctx, name, pick.Checks)
