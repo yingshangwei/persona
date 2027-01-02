@@ -42,8 +42,9 @@ const (
 
 // TierFacts are what a pick knows of the start.
 type TierFacts struct {
-	Machine string        // the computer the start is for ("" unknown: availability is then not judged on a list)
-	Profile *ModelProfile // nil: the profile in use; a trial (#14702) passes one that is not
+	DispatchTaskID string        `json:"-"`
+	Machine        string        // the computer the start is for ("" unknown: availability is then not judged on a list)
+	Profile        *ModelProfile // nil: the profile in use; a trial (#14702) passes one that is not
 	// Keep is the previous Agent's dispatch of the same task and what the re-pick rule reads (nil: a first start).
 	Keep *TierKeep
 	// Launcher and Model are the start's explicit fields, applied before candidate validation: a different

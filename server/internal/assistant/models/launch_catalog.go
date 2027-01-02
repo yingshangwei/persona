@@ -260,7 +260,8 @@ type LaunchResolveReq struct {
 	// EntryPoint names the dispatch tool for entry-specific refusal wording ("a2a_send", "agent_start", "task_plan").
 	EntryPoint     string
 	Keep           *TierKeep
-	TaskDispatch   bool `json:"-"`
+	TaskDispatch   bool   `json:"-"`
+	DispatchTaskID string `json:"-"`
 	DescribePreset bool
 	Lang           i18n.Lang
 	Target         *assistantwire.Device
@@ -1099,7 +1100,8 @@ func (c *Component) selectLaunch(ctx context.Context, req *LaunchResolveReq, dra
 	useDefaultRole := rolesEnabled && strings.TrimSpace(requestedPreset) == ""
 	if requestedPreset != "" || useDefaultRole {
 		facts := TierFacts{
-			Machine: targetMachine, Launcher: strings.TrimSpace(draftIn.Launcher), Model: strings.TrimSpace(draftIn.Model), Keep: req.Keep, TaskDispatch: req.TaskDispatch,
+			DispatchTaskID: req.DispatchTaskID,
+			Machine:        targetMachine, Launcher: strings.TrimSpace(draftIn.Launcher), Model: strings.TrimSpace(draftIn.Model), Keep: req.Keep, TaskDispatch: req.TaskDispatch,
 			effectiveDefault: useDefaultRole, legacyLaunch: !rolesEnabled,
 			runtimeOverride: strings.TrimSpace(draftIn.Runtime), channelOverride: strings.TrimSpace(draftIn.Channel),
 			launchRejected: rejected,

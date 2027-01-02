@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -73,10 +74,16 @@ func TestWorkbenchRoute(t *testing.T) {
 	}
 	var wg sync.WaitGroup
 	var n atomic.Int32
-	for range 16 {
+	assertDefault(live)
+	for index := range 16 {
 		wg.Go(func() {
-			if v, _, r := choose(live); r == "surplus" && v[0].Model == "backup" {
+			facts := live
+			facts.DispatchTaskID = "work-" + strconv.Itoa(index)
+			if v, _, r := choose(facts); r == "surplus" && v[0].Model == "backup" {
 				n.Add(1)
+				if next, _, reason := choose(facts); reason != "surplus" || next[0].Model != "backup" {
+					t.Error("the task lost its own reservation on the second admission pass")
+				}
 			}
 		})
 	}

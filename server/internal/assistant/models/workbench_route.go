@@ -36,16 +36,31 @@ type workbenchSnapshot struct {
 // A start can be planned more than once. Claim at most one upgrade per
 // interval, across all machines and even across a hub handover. Reservations
 // are intentionally conservative when a launch subsequently fails.
-func claimOffer(home string, slot int64, option workbenchOption) bool {
+type workbenchClaim struct {
+	workbenchOption
+	Task string `json:"task"`
+}
+
+func claimOffer(home string, slot int64, option workbenchOption, task string) bool {
+	if task == "" {
+		return false
+	}
 	dir := filepath.Join(home, "workbench-offers")
 	if os.MkdirAll(dir, 0700) != nil {
 		return false
 	}
-	f, err := os.OpenFile(filepath.Join(dir, strconv.FormatInt(slot, 10)), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	file := filepath.Join(dir, strconv.FormatInt(slot, 10))
+	claim := workbenchClaim{option, task}
+	f, err := os.OpenFile(file, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if os.IsExist(err) {
+		var prev workbenchClaim
+		b, e := os.ReadFile(file)
+		return e == nil && json.Unmarshal(b, &prev) == nil && prev == claim
+	}
 	if err != nil {
 		return false
 	}
-	err = json.NewEncoder(f).Encode(option)
+	err = json.NewEncoder(f).Encode(claim)
 	return f.Close() == nil && err == nil
 }
 
@@ -115,7 +130,7 @@ func continuityRoute(home, profile, name string, active bool, facts TierFacts, b
 		result = append(result, makeCandidate(opt))
 	}
 	if opt := rule.Offer; opt != nil && name == "wb_mid" && validRouteOption(*opt) && (opt.Effort == "high" || opt.Effort == "max") &&
-		rule.Slot > 0 && rule.Slot <= stamp && rule.Until > stamp && rule.Until <= rule.Slot+3600 && claimOffer(home, rule.Slot, *opt) {
+		rule.Slot > 0 && rule.Slot <= stamp && rule.Until > stamp && rule.Until <= rule.Slot+3600 && claimOffer(home, rule.Slot, *opt, facts.DispatchTaskID) {
 		picked := []TierCandidate{makeCandidate(*opt)}
 		for _, opt2 := range result {
 			if opt2.Model != opt.Model {
