@@ -44,12 +44,59 @@ function MessageRow({ item }: { item: Message }) {
 export function WorkbenchThread({ links }: { links?: TaskLinkRecord[] }) {
   const [latest, ...earlier] = threadMessages(Array.isArray(links) ? links : []);
   if (!latest) return null;
+  const jobs = groupedJobs(links,latest.mid,latest.sid);
   return <section className="mb-4 min-w-0 rounded-control bg-inset p-3">
     <h3 className="text-meta font-medium">{t("workbench.latest_request")}</h3>
     <MessageRow item={latest} />
+    {jobs.length>0 && <details data-testid="workbench-jobs" className="border-t border-line">
+      <summary className="wb-highlight cursor-pointer py-2 text-meta">
+        {t("workbench.job_threads",{count:jobs.length})}
+      </summary>
+      <ul className="divide-y divide-line">
+        {jobs.map(job=><li key={job.id} className="space-y-1 py-2">
+          <div className="wb-secondary flex flex-wrap items-center gap-2 text-label">
+            <span>{t(`workbench.job_${job.status}`)}</span>
+            <span>{t("workbench.job_inputs",{count:job.count})}</span>
+            {job.origin && <button className="wb-highlight ml-auto hover:underline" type="button"
+              onClick={()=>navigate({name:"session",mid:latest.mid,sid:latest.sid,view:"chat",at:job.origin})}>
+              {t("workbench.owner_message")}
+            </button>}
+          </div>
+          <div className="line-clamp-2 text-sm font-medium">{job.title}</div>
+          {job.latest && job.count>1 && job.latest!==job.title &&
+            <div className="wb-secondary whitespace-pre-wrap text-meta">{job.latest}</div>}
+        </li>)}
+      </ul>
+    </details>}
     {!!earlier.length && <details>
       <summary className="cursor-pointer py-2 text-label text-accent-ink">{t("workbench.earlier_requests")}</summary>
       <div className="divide-y divide-line">{earlier.map(item => <MessageRow key={item.id} item={item} />)}</div>
     </details>}
   </section>;
+}
+
+const states = ["open","active","delivered","decision","recorded","unresolved","history"] as const;
+interface Job {id:string;title:string;count:number;status:typeof states[number];latest?:string;origin?:string}
+export function groupedJobs(links:readonly TaskLinkRecord[]|undefined,mid:string,sid:string):Job[] {
+  if (!Array.isArray(links)) return [];
+  const jobs=new Map<string,Job>();
+  for (const link of links) {
+    if (link?.kind!=="owner_jobs" || link.role!=="context" || link.source_extension ||
+      !/^workbench-jobs\/v1\/[0-9a-f]{32}$/.test(link.external_ref||"")) continue;
+    const m=link.meta;
+    if (!record(m) || m.version!==1 || m.machine!==mid || m.session!==sid ||
+      !Array.isArray(m.jobs) || m.jobs.length>16) continue;
+    for (const row of m.jobs) {
+      if (!record(row) || typeof row.id!=="string" || !/^[a-f0-9]{32}$/.test(row.id) ||
+        typeof row.title!=="string" || !row.title.trim() || row.title.length>240 ||
+        typeof row.count!=="number" || !Number.isSafeInteger(row.count) || row.count<1) continue;
+      const status=states.find(s=>row.status===s);
+      if (!status || jobs.size>=16) continue;
+      const origin=typeof row.origin==="string" && /^[\w.:-]{1,192}(?:#\d{1,8})?$/.test(row.origin) &&
+        !row.origin.startsWith("input-") ? row.origin : undefined;
+      jobs.set(row.id,{id:row.id,title:row.title,count:row.count,status,origin,
+        latest:typeof row.latest==="string" ? row.latest.slice(0,400):undefined});
+    }
+  }
+  return [...jobs.values()];
 }

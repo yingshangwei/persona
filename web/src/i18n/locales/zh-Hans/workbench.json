@@ -74,5 +74,15 @@
   "curated_note": "工作台整理的摘要",
   "auto_excerpt": "自动摘录 · 部分内容可能省略",
   "task_summary": "任务执行摘要",
-  "saved_note": "工作台记录 · 可能经过整理或截取"
+  "saved_note": "工作台记录 · 可能经过整理或截取",
+  "job_threads": "会话中的任务（最近 {count} 项）",
+  "job_inputs": "{count} 条交办或追问",
+  "owner_message": "最初提问",
+  "job_open": "已交办",
+  "job_active": "进行中",
+  "job_delivered": "已交付",
+  "job_decision": "待决定",
+  "job_recorded": "已记录",
+  "job_unresolved": "待核对归属",
+  "job_history": "历史任务"
 }

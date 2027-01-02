@@ -14,6 +14,7 @@ type ResultInfo = {
   machine?: string; session?: string; parent?: string;
   options: string[]; item?: string; url?: string; source?: string;
   content?: "excerpt" | "curated" | "task_summary";
+  subject?: string; requestItem?: string;
 };
 const safeKey = (value: unknown): value is string => typeof value === "string" &&
   /^[a-zA-Z0-9_.-]{1,154}$/.test(value) && value !== "." && value !== "..";
@@ -39,6 +40,12 @@ export function resultInfo(links?: TaskLinkRecord[]): ResultInfo | undefined {
     if (typeof m.item === "string" && /^[a-zA-Z0-9_-][a-zA-Z0-9_.:-]{0,191}(?:#\d{1,8})?$/.test(m.item)) info.item = m.item;
   }
   if (safeKey(m.parent)) info.parent = m.parent;
+  if (typeof m.work === "string" && /^[a-f0-9]{32}$/.test(m.work) &&
+      typeof m.subject === "string" && m.subject.trim() && m.subject.length<=240) {
+    info.subject=m.subject;
+    if (typeof m.request_item==="string" && /^[\w.:-]{1,192}(?:#\d{1,8})?$/.test(m.request_item) &&
+        !m.request_item.startsWith("input-")) info.requestItem=m.request_item;
+  }
   if (m.content === "excerpt" || m.content === "curated" || m.content === "task_summary") info.content = m.content;
   if (typeof m.source === "string" && m.source.length <= 150) info.source = m.source;
   if (link.url) {
@@ -105,6 +112,10 @@ export function WorkbenchResult({detail, info, owner, canWrite, onRefresh, onAns
       <span>{t("workbench.delivered_at", {time: formatDate(info.at,{dateStyle:"short", timeStyle:"short"})})}</span>
       {info.parent && <button className="wb-highlight hover:underline" type="button"
         onClick={() => navigate({name:"tasks", id:info.parent, manager:task.manager})}>{t("workbench.source_task")}</button>}
+      {info.requestItem && info.machine && info.session && <button type="button" className="wb-highlight hover:underline"
+        onClick={()=>navigate({name:"session",mid:info.machine!,sid:info.session!,view:"chat",at:info.requestItem})}>
+        {t("workbench.owner_message")}
+      </button>}
       {info.session && info.machine && <button className="wb-highlight hover:underline" type="button"
         onClick={() => navigate({name:"session",mid:info.machine!,sid:info.session!,
           ...(info.item && {view:"chat",at:info.item})})}>{t(info.item ? "workbench.original_item":"workbench.original")}</button>}

@@ -384,7 +384,8 @@ def publish(hub,r,journal,flush):
     if task.get('done_at') or task.get('cancelled_at'):
         rec.pop('pending',None);rec.update(complete=True,retired=True);flush();return False
     existing=[l for l in detail.get('links')or[] if l.get('kind')=='owner_result']
-    meta={k:r[k]for k in ('machine','session','item','at','kind','parent','source','options','content') if r.get(k)}
+    meta={k:r[k]for k in ('machine','session','item','at','kind','parent','source','options','content',
+                         'work','subject','request_item','classification') if r.get(k)}
     meta.update(version=1,ref=ref)
     if not existing:
         attribute={'kind':'owner_result','role':'context','label':hub.cfg['reviews']['label'],'external_ref':ref,'meta':meta}
@@ -407,7 +408,7 @@ def publish(hub,r,journal,flush):
     return True
 
 
-def scan(hub, tracked, state, save_checkpoint, seeds=(), *, write=False, now=None, budget=55):
+def scan(hub, tracked, state, save_checkpoint, seeds=(), *, write=False, now=None, budget=55, engine=None):
     """Deliver each completion to the owner exactly once, on the existing intake pass.
 
     The cursor and user input checkpoint are separate. Progress on the next turn
@@ -468,6 +469,7 @@ def scan(hub, tracked, state, save_checkpoint, seeds=(), *, write=False, now=Non
     tasks=hub.api('todos')['todos']
     active={t['id']:t for t in tasks if t.get('manager',hub.manager)==hub.manager
             and not t.get('cancelled_at') and not t.get('done_at')}
+    if engine:engine.prepare(tracked)
     candidates=[]
     for key,binding in tracked.items():
         session=sessions.get(key)
@@ -485,9 +487,10 @@ def scan(hub, tracked, state, save_checkpoint, seeds=(), *, write=False, now=Non
         if not parents:continue
         cursor=cursors.get(key,{})
         changed=session.get('updated_at','')
-        if changed and stamp(changed)<cutoff:continue
+        needs=engine and engine.needs(key)
+        if changed and stamp(changed)<cutoff and not needs:continue
         unchanged=changed and cursor.get('updated')==changed
-        if unchanged and now.timestamp()-cursor.get('checked',0)<300:continue
+        if unchanged and not needs and now.timestamp()-cursor.get('checked',0)<300:continue
         candidates.append((cursor.get('checked',0), key, parents, changed))
     for checked,key,parents,changed in sorted(candidates):
         if time.monotonic()-started>budget:
@@ -497,6 +500,13 @@ def scan(hub, tracked, state, save_checkpoint, seeds=(), *, write=False, now=Non
             prev=cursors.get(key,{})
             old=prev.get('seq',0)
             items,seq=collect_items(hub,key,old,cutoff)
+            if engine:
+                complete=engine.process(key,parents,items,journal,submit,active)
+                if engine.live:
+                    if complete and items:
+                        cursors[key]=dict(seq=seq,updated=changed,checked=now.timestamp())
+                        save()
+                    continue
             if not items:continue
             title=next(iter(parents.values()))['title'] if len(parents)==1 else labels['label']
             for r in direct_results(hub.manager,key,title,items,labels,parents,journal=journal):

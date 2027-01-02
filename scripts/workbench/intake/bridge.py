@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Mirror owner requests into tasks via the local Hub. Never send a message to a session."""
+"""Mirror owner requests into tasks. The only optional send is a scoped leader consultation."""
 import argparse
 import datetime as dt
 import fcntl
@@ -223,6 +223,7 @@ def sync(hub,state,path,write=False):
 def main():
     p=argparse.ArgumentParser()
     p.add_argument('config',type=Path);p.add_argument('--apply',action='store_true')
+    p.add_argument('--trigger',choices=['timer','event','reconnect','startup'],default='timer')
     args=p.parse_args()
     os.umask(0o077)
     root=args.config.resolve().parent
@@ -246,8 +247,18 @@ def main():
             handoffs=root/'backfill.json'
             seeds=json.loads(handoffs.read_text()) if handoffs.exists() else []
             try:
+                engine=None
+                opts=cfg.get('semantic',{})
+                if args.apply and opts.get('mode') in ('live','shadow'):
+                    sys.path.insert(0,str(Path(__file__).resolve().parent))
+                    import semantic
+                    path_sem=root/('semantic.json' if opts['mode']=='live' else 'shadow.json')
+                    semantic_state=json.loads(path_sem.read_text()) if path_sem.exists() else {}
+                    engine=semantic.Engine(hub,opts,semantic_state,lambda:save(path_sem,semantic_state),
+                                           outcomes,write=True,trigger=args.trigger)
                 stats['reviews']=outcomes.scan(hub,state,review_state,lambda:save(receipts,review_state),
-                                               seeds,write=args.apply)
+                                               seeds,write=args.apply,engine=engine)
+                if engine:stats['semantic']=engine.summary()
                 stats['errors'].extend(stats['reviews']['errors'])
             except Exception as exc:
                 stats['errors'].append(['outcomes',type(exc).__name__,getattr(exc,'code',None)])

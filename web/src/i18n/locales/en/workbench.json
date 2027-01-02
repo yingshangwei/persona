@@ -74,5 +74,15 @@
   "curated_note": "Workbench summary",
   "auto_excerpt": "Automatic excerpt · Some content may be omitted",
   "task_summary": "Task execution summary",
-  "saved_note": "Workbench note · May be edited or shortened"
+  "saved_note": "Workbench note · May be edited or shortened",
+  "job_threads": "Recent work in this conversation ({count})",
+  "job_inputs": "Requests and follow-ups ({count})",
+  "owner_message": "Original request",
+  "job_open": "Assigned",
+  "job_active": "In progress",
+  "job_delivered": "Delivered",
+  "job_decision": "Awaiting decision",
+  "job_recorded": "Recorded",
+  "job_unresolved": "Needs routing",
+  "job_history": "History"
 }

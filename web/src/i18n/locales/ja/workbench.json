@@ -74,5 +74,15 @@
   "curated_note": "ワークベンチで整理した要約",
   "auto_excerpt": "自動抜粋・一部省略の可能性があります",
   "task_summary": "タスクの実行概要",
-  "saved_note": "ワークベンチの記録・要約や抜粋の場合があります"
+  "saved_note": "ワークベンチの記録・要約や抜粋の場合があります",
+  "job_threads": "この会話の最近のタスク（{count} 件）",
+  "job_inputs": "依頼と追加質問 {count} 件",
+  "owner_message": "最初の依頼",
+  "job_open": "依頼済み",
+  "job_active": "進行中",
+  "job_delivered": "成果提出済み",
+  "job_decision": "判断待ち",
+  "job_recorded": "記録済み",
+  "job_unresolved": "関連付けを確認中",
+  "job_history": "履歴"
 }

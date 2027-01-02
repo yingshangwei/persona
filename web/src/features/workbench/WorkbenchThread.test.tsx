@@ -3,7 +3,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 import { navigate } from "../../lib/router";
-import { WorkbenchThread, threadMessages } from "./WorkbenchThread";
+import { WorkbenchThread, threadMessages, groupedJobs } from "./WorkbenchThread";
 
 vi.mock("../../lib/router", () => ({ navigate: vi.fn() }));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -11,6 +11,18 @@ const first = {id:"1", at:"2026-01-01T00:00:00Z", excerpt:"First"};
 const last = {id:"2", at:"2026-01-03T00:00:00Z", excerpt:"<b>Latest</b>"};
 const meta = {version:1, machine:"laptop", session:"chat", count:2, events:[first,last]};
 const link = {kind:"owner_thread", role:"context", created_at:"", updated_at:"", id:"link", external_ref:"owner_thread:laptop:chat", meta};
+
+it("only links work items from the selected conversation and keeps their origin",()=>{
+  const row={id:"a".repeat(32),title:"A",count:2,status:"open",origin:"question#0"};
+  const data={...link,kind:"owner_jobs",external_ref:"workbench-jobs/v1/"+"b".repeat(32),
+    meta:{version:1,machine:"laptop",session:"chat",jobs:[row,{...row,id:"b".repeat(32),origin:"../wrong"}]}};
+  const jobs=groupedJobs([data,data],"laptop","chat");
+  expect(jobs).toHaveLength(2);
+  expect(jobs[0].origin).toBe("question#0");
+  expect(jobs[1].origin).toBeUndefined();
+  expect(groupedJobs([data],"elsewhere","chat")).toEqual([]);
+  expect(groupedJobs([{...data,source_extension:"other"}],"laptop","chat")).toEqual([]);
+});
 
 it("shows newest request first, collapses earlier requests and navigates to the original session", () => {
   const host = document.createElement("div");
