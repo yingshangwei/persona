@@ -515,4 +515,5 @@ def scan(hub, tracked, state, save_checkpoint, seeds=(), *, write=False, now=Non
             cursors[key]=dict(seq=seq,updated=changed,checked=now.timestamp())
             save()
         except Exception as e:problem(key,e)
+    if engine:engine.app_turns(journal,submit,active)
     return counts

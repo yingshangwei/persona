@@ -19,7 +19,7 @@ import bridge
 def reason(event,machines):
     tag=event.get('type')
     if tag=='hello':return 'reconnect'
-    if tag=='todos':return 'tasks'
+    if tag in ('todos','assistant','assistant_conversations'):return 'tasks'
     if tag=='session':return 'session' if (event.get('session')or{}).get('machine_id') in machines else None
     if tag in ('sessions','sessions_list','sessions_delta','revs','items'):
         if event.get('machine_id') and event['machine_id'] not in machines:return None

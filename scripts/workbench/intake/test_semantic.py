@@ -178,3 +178,51 @@ class SemanticTests(unittest.TestCase):
         self.assertIsNone(lead_consult.target(h,'host/lead',parents,{}))
         people[1]['capabilities']={'stop_cause':'user'}
         self.assertIsNone(lead_consult.target(h,SESSION,parents,{}))
+
+    def test_verified_persona_input_excludes_internal_leader_turns(self):
+        self.gw=Fake(actions(('NEW','-','draft')),actions(('REVIEW','W1','Published')))
+        self.rows=[dict(owner('Review draft'),session='lead',source='owner_app')]
+        app=dict(machine_id='host',session_id='lead',assistant=True,updated_at=WHEN)
+        turns=[dict(seq=0,ts=WHEN,id='request-1',role='user',kind='text',text='Review draft')]
+        turns+=events(1,'Published')
+        turns+=[dict(seq=3,ts=WHEN,id='other',role='user',kind='text',text='Internal workbench routing check')]
+        turns+=events(4,'WBCLASS-test Private data')+events(6,'Other automated report')
+        original=self.hub.api
+        def api(path,*args,**kwargs):
+            if path=='assistant':return dict(main='main',leaders=['lead'],conversations=[app])
+            if path.startswith('sessions/host/lead/'):return {'items':turns}
+            return original(path,*args,**kwargs)
+        self.hub.api=api
+        self.assertEqual(self.run_pass()['published'],1)
+        self.assertEqual(self.hub.links['todo_0'][0]['meta']['session'],'lead')
+        self.assertNotIn('part_of',self.hub.tasks['todo_0'])
+        self.assertEqual(self.run_pass()['published'],0)
+        self.assertEqual(len(self.gw.used),2)
+
+    def test_native_owner_prompt_wins_over_managed_receipt(self):
+        self.gw=Fake(actions(('NEW','-','check')))
+        self.rows=[dict(owner('check'),session='main',source='owner_app')]
+        app=dict(machine_id='host',session_id='main',assistant=True,pending_interactions=1)
+        rows=[dict(seq=0,ts=WHEN,id='request-1',role='user',kind='text',text='check')]+events(1,'Approve?')
+        orig=self.hub.api
+        def api(path,*args,**kwargs):
+            if path=='assistant':return dict(main='main',leaders=[],conversations=[app])
+            if path.startswith('sessions/host/main/'):return {'items':rows}
+            return orig(path,*args,**kwargs)
+        self.hub.api=api
+        self.assertEqual(self.run_pass()['published'],0)
+        self.assertEqual(len(self.gw.used),1)
+
+    def test_recording_one_receipt_never_retires_the_other(self):
+        self.gw=Fake(actions(('NEW','-','Report')),actions(('REVIEW','W1','Done'),('DECIDE','W1','Approve?')))
+        self.rows=[owner('Report')]
+        self.hub.rows=events(1,'Done\nApprove?')
+        self.assertEqual(self.run_pass()['published'],2)
+        j=next(iter(self.state['threads'][SESSION]['jobs'].values()))
+        self.assertEqual(j['status'],'decision')
+        self.hub.tasks['todo_1']['done_at']=WHEN
+        self.assertEqual(self.run_pass()['published'],0)
+        self.assertEqual(j['status'],'delivered')
+        self.hub.tasks['todo_0']['done_at']=WHEN
+        self.run_pass()
+        self.assertEqual(j['status'],'recorded')

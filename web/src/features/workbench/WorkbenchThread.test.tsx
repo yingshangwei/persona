@@ -3,11 +3,14 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 import { navigate } from "../../lib/router";
-import { WorkbenchThread, threadMessages, groupedJobs } from "./WorkbenchThread";
+import { WorkbenchThread, threadMessages, groupedJobs, jobPreview } from "./WorkbenchThread";
 
 vi.mock("../../lib/router", () => ({ navigate: vi.fn() }));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const first = {id:"1", at:"2026-01-01T00:00:00Z", excerpt:"First"};
+it("removes Markdown escapes from job previews",()=>{
+  expect(jobPreview("**Topic**\\\n1\\. First\\\n2\\. Second")).toBe("Topic First Second");
+});
 const last = {id:"2", at:"2026-01-03T00:00:00Z", excerpt:"<b>Latest</b>"};
 const meta = {version:1, machine:"laptop", session:"chat", count:2, events:[first,last]};
 const link = {kind:"owner_thread", role:"context", created_at:"", updated_at:"", id:"link", external_ref:"owner_thread:laptop:chat", meta};

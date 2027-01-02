@@ -29,7 +29,7 @@ def owner_rows(hub,since):
     # transcript, which could be a tool, background ping or injected context.
     sql="""SELECT json_build_object('machine',machine_id,'session',session_id,
         'item',coalesce(nullif(item_id,''),'input-'||id::text),'input',id::text,
-        'ts',at,'text',CASE WHEN length(text)>6400 THEN left(text,4400)||E'\n…\n'||right(text,1900) ELSE text END)
+        'ts',at,'source',source,'text',CASE WHEN length(text)>6400 THEN left(text,4400)||E'\n…\n'||right(text,1900) ELSE text END)
         FROM owner_utterances WHERE source in ('owner_typed','owner_app')
         AND at>=:'since' AND length(trim(text))>0
         AND text !~ '^[[:space:]]*(<|# AGENTS[.]md|This is an automated|Another language model started|Internal workbench routing check)'
@@ -174,6 +174,7 @@ class Engine:
         self.queue=state.setdefault('waiting',{})
         self.gateway=gateway or inference.Gateway(opts)
         self.owners=collections.defaultdict(list)
+        self.managed={}
         self.stats=collections.Counter()
         self.trigger=trigger
         self.budget=min(32,opts.get('per_pass',8))
@@ -185,14 +186,82 @@ class Engine:
         cutoff=self.since
         if 'owner_watermark' in self.state:
             cutoff=max(cutoff,self.module.stamp(self.state['owner_watermark'])-dt.timedelta(hours=2))
+        managed=self.state.setdefault('managed',{})
+        new_app=collections.defaultdict(list)
         for r in owner_rows(self.hub,cutoff):
             key=r['machine']+'/'+r['session']
-            if key not in tracked or key in self.hub.cfg.get('exclude',[]):continue
+            if key in self.hub.cfg.get('exclude',[]) or r['machine'] not in self.hub.cfg['machines']:continue
             event=event_key(self.hub.manager,key,'user',r['item'])
             if event not in self.events:
-                self.owners[key].append({'role':'user','kind':'text','ts':r['ts'],'id':r['item'],
-                                         'input':r['input'],'text':r['text']})
+                msg={'role':'user','kind':'text','ts':r['ts'],'id':r['item'],'input':r['input'],'text':r['text']}
+                if key in tracked:self.owners[key].append(msg)
+                elif r.get('source')=='owner_app':new_app[key].append(msg)
+        if new_app or managed:
+            info=self.hub.api('assistant')
+            allowed=set(info.get('leaders')or[])|{info.get('main')}
+            for s in info.get('conversations')or[]:
+                mid,sid=s.get('machine_id'),s.get('session_id')
+                if (sid not in allowed or s.get('assistant') is not True or
+                    s.get('manager',self.hub.manager)!=self.hub.manager or
+                    mid not in self.hub.cfg['machines'] or not self.module.safe(mid) or
+                    not self.module.safe(sid) or s.get('archived') or s.get('deleted')):continue
+                key=mid+'/'+sid
+                if key in tracked or key in self.hub.cfg.get('exclude',[]):continue
+                if key in new_app or key in managed:
+                    self.owners[key].extend(new_app[key])
+                    self.managed[key]=s
         self.history_ready=True
+
+    def app_turns(self,journal,submit,active):
+        # A managed session also receives scheduled reports, background relays
+        # and our own consultations. Only exact, verified owner item IDs can
+        # start a workbench turn. Never claim an assistant as a worker.
+        for key,s in self.managed.items():
+            if self.budget<=0:break
+            progress=self.state['managed'].setdefault(key,{})
+            try:
+                changed=s.get('updated_at')
+                if (not self.needs(key) and progress.get('updated')==changed and
+                    time.time()-progress.get('checked',0)<300):continue
+                ids=progress.setdefault('ids',[])
+                known=set(ids)|{x['id']for x in self.owners[key]}
+                page=self.hub.api('sessions/'+key+'/items?limit=160&lazy_images=1')
+                items=page['items'];before=None
+                missing=known.difference(row.get('id')for row in items)
+                new={x['id']for x in self.owners[key]}
+                for _ in range(10):
+                    if not page.get('has_more') or not items or not missing.intersection(new):break
+                    cursor=min(x['seq']for x in items)
+                    if before is not None and cursor>=before:break
+                    before=cursor
+                    page=self.hub.api('sessions/'+key+'/items?limit=160&lazy_images=1&before_seq='+str(cursor))
+                    items=page['items']+items
+                    missing.difference_update(row.get('id')for row in page['items'])
+                opened=bool(progress.get('open') and progress.get('seq',0)>=items[0]['seq']-1) if items else False
+                selected=[]
+                confirmed=set()
+                for item in items:
+                    if item.get('role')=='user' and item.get('kind')=='text':
+                        opened=(item.get('id') in known and not item.get('injected') and
+                                not str(item.get('text','')).startswith('Internal workbench routing check'))
+                        if opened:confirmed.add(item['id'])
+                    if opened:
+                        if item.get('kind')=='text' and item.get('role')=='assistant' and 'WBCLASS-' in (item.get('text') or ''):continue
+                        selected.append(item)
+                        if item.get('kind') in ('turn_duration','error','interrupted'):opened=False
+                self.owners[key]=[msg for msg in self.owners[key] if msg['id']in confirmed]
+                if new-confirmed:self.stats['unconfirmed_owner']+=len(new-confirmed)
+                # Keep an independent record of the owner's request, but
+                # do not double a native interactive approval in this inbox.
+                if s.get('pending_interactions'):selected=[]
+                if self.process(key,{},selected,journal,submit,active):
+                    ids.extend(x['id']for x in self.owners[key]if x['id'] not in ids)
+                    del ids[:-64]
+                    progress.update(open=opened,updated=changed,checked=time.time(),
+                                    seq=items[-1]['seq']if items else 0)
+                    self.save()
+            except Exception as exc:
+                self.stats['app_'+type(exc).__name__]+=1
 
     def needs(self,key):
         return bool(self.owners.get(key) or self.threads.get(key,{}).get('dirty') or
@@ -289,11 +358,14 @@ class Engine:
 
     def reviewed_jobs(self,key,thread,active):
         for w in thread['jobs'].values():
-            if w.get('status') not in ('delivered','decision') or not w.get('receipt'):continue
-            if w['receipt'] not in active:
-                # A missing or closed card only leaves the open list. It is
-                # never interpreted as authorization to perform an action.
-                w['status']='recorded'
+            pending=w.get('receipts',{})
+            if not pending and w.get('receipt'):pending={w['receipt']:w['status']}
+            if not pending or w.get('status') not in ('delivered','decision'):continue
+            left={tid:kind for tid,kind in pending.items()if tid in active}
+            status='decision' if 'decision' in left.values() else 'delivered' if left else 'recorded'
+            if status!=w['status'] or left!=pending:
+                w.update(status=status,receipts=left)
+                w.pop('receipt',None)
                 thread['dirty']=True
 
     def card(self,key,row,job,work,kind,body,slot,parents,route):
@@ -339,7 +411,10 @@ class Engine:
             events,route=self.decide(request)
             if events and is_unresolved(events,request):
                 events,route=self.consult(event,key,parents,request,keys)
-        if route=='waiting':return None
+        if route=='waiting':
+            self.queue[event].update(item=row['id'],role=role)
+            self.save()
+            return None
         if events is None:
             # Never invent a binding on failure. Preserve visible intake and
             # keep the old review path working when both providers are down.
@@ -376,7 +451,8 @@ class Engine:
             self.stats['replies']+=1
         cards=[]
         if role=='assistant' and not events:
-            cards=list(self.module.direct_results(self.hub.manager,key,next(iter(parents.values()))['title'],
+            fallback=next(iter(parents.values()),{}).get('title') or self.opts['jobs_label']
+            cards=list(self.module.direct_results(self.hub.manager,key,fallback,
                        [dict(row,phase='final')],self.hub.cfg['reviews'],parents,journal=journal))
             for card in cards:card['classification']='rules_fallback'
         elif role=='assistant':
@@ -417,6 +493,19 @@ class Engine:
             if record.get('source')==key and record.get('pending') and self.live:
                 self.commit(record,thread,journal,submit)
         batch=list(self.owners.get(key,[]))
+        # A busy conversation can roll past a deferred reply while a project
+        # lead is considering it. Re-read that exact item, not a later answer.
+        waiting={v.get('item') for v in self.queue.values()if v.get('source')==key and v.get('role')=='assistant'}
+        seen_ids={v.get('id') for v in items}
+        for item in waiting-seen_ids:
+            if not item:continue
+            from urllib.parse import quote
+            try:
+                reply=self.hub.api('sessions/'+key+'/items/'+quote(item,safe='')+'/full?strict=1')
+                if reply.get('id')==item and reply.get('kind')=='text' and reply.get('role')=='assistant':
+                    batch.append(reply)
+            except Exception:
+                self.stats['deferred_read_error']+=1
         for row in self.module.final_items(items):
             if not row.get('id') or not row.get('ts') or self.module.stamp(row['ts'])<self.since:continue
             if not isinstance(row.get('text'),str) or not row['text'].strip():continue
@@ -433,7 +522,8 @@ class Engine:
                 continue
             if self.live and event in self.events:
                 self.commit(self.events[event],thread,journal,submit)
-        if self.live:self.work_link(key,parents,thread)
+        if self.live and parents:self.work_link(key,parents,thread)
+        elif not parents:thread.pop('dirty',None)
         return complete
 
     def commit(self,record,thread,journal,submit):
@@ -442,7 +532,11 @@ class Engine:
             receipt=journal.get(self.module.REF+card['key'],{})
             if not receipt.get('complete'):raise ValueError('receipt not durable')
             work=thread['jobs'].get(card.get('work'))
-            if work and receipt.get('id'):work['receipt']=receipt['id']
+            if work and receipt.get('id'):
+                opened=work.setdefault('receipts',{})
+                opened[receipt['id']]='decision' if card['kind']=='decision' else 'delivered'
+                work['status']='decision' if 'decision' in opened.values() else 'delivered'
+                thread['dirty']=True
         if record.pop('pending',None):self.save()
 
     def summary(self):

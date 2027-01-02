@@ -1,5 +1,6 @@
 import { formatDate, t } from "../../i18n";
 import { navigate } from "../../lib/router";
+import { plainMarkdown } from "../../lib/plain-markdown";
 import { Button } from "../../ui/atoms";
 import type { TaskLinkRecord } from "../tasks/types";
 
@@ -62,9 +63,9 @@ export function WorkbenchThread({ links }: { links?: TaskLinkRecord[] }) {
               {t("workbench.owner_message")}
             </button>}
           </div>
-          <div className="line-clamp-2 text-sm font-medium">{job.title}</div>
+          <div className="line-clamp-2 text-sm font-medium">{jobPreview(job.title)}</div>
           {job.latest && job.count>1 && job.latest!==job.title &&
-            <div className="wb-secondary whitespace-pre-wrap text-meta">{job.latest}</div>}
+            <div className="wb-secondary line-clamp-2 text-meta">{jobPreview(job.latest)}</div>}
         </li>)}
       </ul>
     </details>}
@@ -76,6 +77,10 @@ export function WorkbenchThread({ links }: { links?: TaskLinkRecord[] }) {
 }
 
 const states = ["open","active","delivered","decision","recorded","unresolved","history"] as const;
+export function jobPreview(text: string) {
+  const normalized=text.replace(/\\[ \t]*\n/g,"\n").replace(/(\d+)\\\./g,"$1.");
+  return plainMarkdown(normalized) || normalized;
+}
 interface Job {id:string;title:string;count:number;status:typeof states[number];latest?:string;origin?:string}
 export function groupedJobs(links:readonly TaskLinkRecord[]|undefined,mid:string,sid:string):Job[] {
   if (!Array.isArray(links)) return [];
