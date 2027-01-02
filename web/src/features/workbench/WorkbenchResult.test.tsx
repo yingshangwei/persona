@@ -83,7 +83,7 @@ it("reads one matching assistant text only on request and never posts a review",
   expect(get).not.toHaveBeenCalled();
   await act(async()=>host.querySelector<HTMLButtonElement>("button[aria-expanded=false]")!.click());
   expect(get).toHaveBeenCalledOnce();
-  expect(String(vi.mocked(fetch).mock.calls[0][0])).toContain("/sessions/desk/session/items/reply%230/full");
+  expect(String(vi.mocked(fetch).mock.calls[0][0])).toContain("/sessions/desk/session/items/reply%230/full?strict=1");
   expect(vi.mocked(fetch).mock.calls[0][1]?.method ?? "GET").toBe("GET");
   expect(host.textContent).toContain(source.text);
   act(()=>host.querySelector<HTMLButtonElement>("button[aria-expanded=true]")!.click());

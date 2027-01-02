@@ -62,7 +62,8 @@ export function OriginalReply({machine,session,item,manager,owner}: ReplyTarget)
     const controller = new AbortController();
     const current = () => !controller.signal.aborted && owner === credentialOwner();
     const path = sessionPath(machine,session) + "/items/" + enc(item) + "/full";
-    void api<Item>(path, { signal:controller.signal, isAuthContextCurrent:current,
+    // A strict read does not republish the opened message to session followers.
+    void api<Item>(path, { query:{strict:"1"}, signal:controller.signal, isAuthContextCurrent:current,
       headers:stampedHeaders(manager), dedupe:false })
       .then(result => {
         if (!current()) return;
