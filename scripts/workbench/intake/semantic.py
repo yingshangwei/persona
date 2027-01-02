@@ -222,7 +222,8 @@ class Engine:
             try:
                 changed=s.get('updated_at')
                 if (not self.needs(key) and progress.get('updated')==changed and
-                    time.time()-progress.get('checked',0)<300):continue
+                    progress.get('rev')==s.get('rev') and
+                    time.time()-progress.get('checked',0)<(28 if progress.get('open') else 300)):continue
                 ids=progress.setdefault('ids',[])
                 known=set(ids)|{x['id']for x in self.owners[key]}
                 page=self.hub.api('sessions/'+key+'/items?limit=160&lazy_images=1')
@@ -257,7 +258,7 @@ class Engine:
                 if self.process(key,{},selected,journal,submit,active):
                     ids.extend(x['id']for x in self.owners[key]if x['id'] not in ids)
                     del ids[:-64]
-                    progress.update(open=opened,updated=changed,checked=time.time(),
+                    progress.update(open=opened,updated=changed,rev=s.get('rev'),checked=time.time(),
                                     seq=items[-1]['seq']if items else 0)
                     self.save()
             except Exception as exc:

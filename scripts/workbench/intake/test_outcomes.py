@@ -290,6 +290,14 @@ class OutcomeTests(unittest.TestCase):
         self.hub.rows=pair
         self.clock+=dt.timedelta(minutes=10)
         self.assertEqual(0,self.scan()['published'])
+    def test_revision_without_timestamp_change_is_not_skipped(self):
+        self.hub.sessions[0]['rev']=7
+        self.hub.rows=events(1,'[delivery] First')
+        self.assertEqual(self.scan()['published'],1)
+        self.hub.sessions[0]['rev']=8
+        self.hub.rows+=events(3,'[delivery] Second')
+        self.assertEqual(self.scan()['published'],1)
+        self.assertEqual(self.scan()['published'],0)
     def test_excludes_older_outputs_and_already_open_native_asks(self):
         self.hub.rows=events(2,'The report is finished','2026-01-01T01:00:00Z')
         self.hub.tasks['todo_sub']=dict(id='todo_sub',manager='assistant',title='Deliverable',phase='done',done_at=WHEN,agents=[],ask={'outcome':'decide'})

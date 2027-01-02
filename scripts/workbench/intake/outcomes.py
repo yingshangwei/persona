@@ -489,10 +489,14 @@ def scan(hub, tracked, state, save_checkpoint, seeds=(), *, write=False, now=Non
         changed=session.get('updated_at','')
         needs=engine and engine.needs(key)
         if changed and stamp(changed)<cutoff and not needs:continue
-        unchanged=changed and cursor.get('updated')==changed
-        if unchanged and not needs and now.timestamp()-cursor.get('checked',0)<300:continue
-        candidates.append((cursor.get('checked',0), key, parents, changed))
-    for checked,key,parents,changed in sorted(candidates):
+        revision=session.get('rev')
+        unchanged=changed and cursor.get('updated')==changed and cursor.get('rev')==revision
+        # A transcript may grow without a timestamp change. Reconcile every
+        # heartbeat for running sessions even on peers without revisions.
+        interval=28 if engine and session.get('status')=='working' else 300
+        if unchanged and not needs and now.timestamp()-cursor.get('checked',0)<interval:continue
+        candidates.append((cursor.get('checked',0),key,parents,changed,revision))
+    for checked,key,parents,changed,revision in sorted(candidates):
         if time.monotonic()-started>budget:
             counts['deferred']+=1
             continue
@@ -504,7 +508,7 @@ def scan(hub, tracked, state, save_checkpoint, seeds=(), *, write=False, now=Non
                 complete=engine.process(key,parents,items,journal,submit,active)
                 if engine.live:
                     if complete and items:
-                        cursors[key]=dict(seq=seq,updated=changed,checked=now.timestamp())
+                        cursors[key]=dict(seq=seq,updated=changed,rev=revision,checked=now.timestamp())
                         save()
                     continue
             if not items:continue
@@ -512,7 +516,7 @@ def scan(hub, tracked, state, save_checkpoint, seeds=(), *, write=False, now=Non
             for r in direct_results(hub.manager,key,title,items,labels,parents,journal=journal):
                 if stamp(r['at'])<cutoff:continue
                 submit(r,'turns')
-            cursors[key]=dict(seq=seq,updated=changed,checked=now.timestamp())
+            cursors[key]=dict(seq=seq,updated=changed,rev=revision,checked=now.timestamp())
             save()
         except Exception as e:problem(key,e)
     if engine:engine.app_turns(journal,submit,active)
