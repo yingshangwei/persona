@@ -172,6 +172,58 @@ class OutcomeTests(unittest.TestCase):
             self.assertEqual([],self.hub.tasks[id]['agents'])
             self.assertEqual('owner_action',self.hub.tasks[id]['waiting_kind'])
         self.assertEqual(0,self.scan()['published'])
+    def test_explanation_of_routing_is_one_whole_review(self):
+        body=('下面是识别分类的说明，所有例子都只是文字。\n\n'
+              '- 出现“已完成”“已上线”，通常识别成交付。\n'
+              '- 出现“需要你确认”“请你决定”，通常识别为决策。\n'
+              '- 出现“还在跑”会过滤部分进度汇报。\n\n'
+              '## 其余问题\n对比表和结论应该留在同一张审阅卡里。')
+        for example in (body,body.replace('“','').replace('”',''),body.replace('“','"').replace('”','"')):
+            records=list(o.direct_results('assistant',SESSION,'Title',events(1,example),LABELS))
+            self.assertEqual(len(records),1)
+            self.assertEqual(records[0]['kind'],'delivery')
+            self.assertEqual(records[0]['notes'],example)
+    def test_example_in_many_formats_cannot_trigger_an_action(self):
+        for quote in ['> 请你确认是否上线。','| 请你决定 | 等待回复 |',
+                      '“请你决定是否发布”','「需要你确认」只是按钮文案。',
+                      chr(96)+'请你确认是否发布'+chr(96),'例如：\n[decision] Please confirm the date',
+                      'For example:\n[delivery] A\n[decision] B',
+                      '如果需要你确认，界面会提示。','- **无需你决定**。']:
+            body='说明文档已完成。\n\n'+quote+'\n\n结束语。'
+            records=list(o.direct_results('assistant',SESSION,'Title',events(1,body),LABELS))
+            self.assertEqual([(v['kind'],v['notes']) for v in records],[('delivery',body)],quote)
+    def test_regular_list_and_conclusion_are_not_truncated_to_status_bullets(self):
+        body='分析已完成。\n- 数据已验证\n- 文档已生成\n- 另一份材料还在跑\n\n最终建议优先看表格。'
+        self.hub.rows=events(1,body)
+        self.assertEqual(self.scan()['published'],1)
+        self.assertEqual(self.hub.tasks['todo_0']['notes'],body)
+    def test_multiple_explicit_jobs_can_finish_in_one_list(self):
+        body='- 任务 B 已完成\n- 任务 A 还在跑\n- 任务 C 已验证'
+        self.hub.rows=events(1,body)
+        self.assertEqual(self.scan()['published'],2)
+        self.assertEqual([self.hub.tasks['todo_'+str(n)]['notes']for n in range(2)],
+                         ['任务 B 已完成','任务 C 已验证'])
+    def test_example_and_a_real_request_have_separate_boundaries(self):
+        text='报告已完成。\n示例：“请你决定是否切流”没有要求执行。\n\n请你确认是否增加对照组？'
+        self.hub.rows=events(1,text)
+        self.assertEqual(self.scan()['published'],2)
+        self.assertIn('示例',self.hub.tasks['todo_0']['notes'])
+        self.assertEqual(self.hub.tasks['todo_1']['notes'],'请你确认是否增加对照组？')
+    def test_legacy_section_overlap_does_not_create_another_review(self):
+        legacy=o.REF+o.identity(self.hub.manager,'item','host','first','message-1','section-0')
+        self.state['journal']={legacy:dict(id='todo_old',complete=True,at=WHEN)}
+        self.hub.rows=events(1,'A report was completed.\n- Notes\n- Findings')
+        self.assertEqual(self.scan()['published'],0)
+        self.hub.rows+=events(3,'[delivery] New delivery')
+        self.clock+=dt.timedelta(minutes=8)
+        self.assertEqual(self.scan()['published'],1)
+    def test_same_item_explicit_live_marker_can_be_extended(self):
+        self.hub.rows=events(1,'[delivery] Report A')[:1]
+        self.assertEqual(self.scan()['published'],1)
+        self.hub.rows=events(1,'[delivery] Report A\n[delivery] Report B')
+        self.clock+=dt.timedelta(minutes=8)
+        self.assertEqual(self.scan()['published'],1)
+        self.assertEqual(len(self.hub.created),2)
     def test_multiple_products_in_one_response_and_independent_owner_choice(self):
         self.hub.rows=events(1,'[result] One\nDone\n[delivery] Two\nDone\n[decision] Pick one')
         self.assertEqual(3,self.scan()['published'])

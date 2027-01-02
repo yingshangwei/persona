@@ -34,17 +34,70 @@ WAITING = re.compile(r'已提交(?:查询|申请并等)|提交查询|(?:暂未|�
 FINDING = re.compile(r'最终建议|最推荐|建议优先|推荐方案|核对了|经核实|结论如下|查到的原因|the recommendation is|final recommendation',re.I)
 LIST_HEAD = re.compile(r'^(?:[-*+]\s+|\d+[.、)]\s*|#{1,4}\s+)',re.M)
 
-def prompts(text):
-    # A count in a description of another queue is not an owner request.
-    # Keep direct questions, explicit actions and real enumerated decisions.
-    for hit in PROMPT.finditer(text):
-        before=text[text.rfind('\n',0,hit.start())+1:hit.start()]
-        after=text[hit.end():].split('\n',1)[0]
-        if (re.match(r'[\s*]*的[\s*]*(?:\d+|[一二三四五六七八九十几多]+)\s*[项件个条]',after)
-            and re.search(r'关注的是|举例|比如|例如|可以看到|会看到|列出了|显示|展示|列表里|队列里',before)
-            and not re.search(r'[?？]|请(?:你|回复|选择)|要不要|是否',after)):
+# Match intent only in the author's own words. Masking is length-preserving
+# so a boundary can be applied to the original prose without changing quotes.
+LITERALS = re.compile(
+    r'\x60+[^\x60\n]*\x60+|“[^”\n]*”|‘[^’\n]*’|「[^」\n]*」|『[^』\n]*』|'
+    r'"[^"\n]*"|(?<!\w)\'[^\'\n]+\'(?!\w)|\]\([^\n)]*\)')
+ILLUSTRATION = re.compile(
+    r'^(?:举例|比如|例如|假如|假设|示例|例子|样例|关键词|触发词|匹配到|识别到|'
+    r'出现.{0,45}(?:识别|判定|判断|匹配|表示|意味着|过滤)|examples?\b|for (?:example|instance)\b|e\.g\.|suppose\b)',re.I)
+DESCRIPTION = re.compile(
+    r'无需|不需要|不用|并非|没有要求|不代表|并不表示|不是让|如果|假设|如何识别|'
+    r'会被|匹配规则|会显示|被误判|意味着|关键词|关键字|触发词|这句话|这几个字|'
+    r'\b(?:example|keyword|trigger phrase|would mean|do not need)\b',re.I)
+BULLET = re.compile(r'^(?:[-*+][ \t]+|\d+[.、)][ \t]*)',re.M)
+# An arbitrary checklist, heading or comparison row is not a list of jobs.
+# Require an explicit task reference, a named work item, or an enumerated job.
+JOB_LABEL = re.compile(
+    r'^(?:todo_[a-zA-Z0-9_-]+|(?:任务|子任务|工作项|工单|事项|交付物)[ \t]*[A-Za-z0-9一二三四五六七八九十甲乙丙丁]+|'
+    r'(?:task|job|issue|report|patch|deliverable|ticket)\s+(?:#?[0-9]+|[A-Z]\b)|'
+    r'[A-Z](?=\s|[：:、])|(?:MR|PR)\s*[!#]\d+)',re.I)
+DIRECT_PREFIX = re.compile(
+    r'^(?:(?:现在|还|接下来|最后|另外|以下|下一步|有件事|我|这次|这里|仍|但|并|只|也|麻烦|还要|这件事|请|我还){0,4}|'
+    r'(?:i|we|now|next|also|finally|i still|we still))$',re.I)
+REQUEST_DETAIL = re.compile(r'是否|要不要|[?？]|哪[一项个种]|选择|同意|批准|回复|能否|可以吗|'
+    r'\b(?:whether|which|when|approve|choose|confirm)\b',re.I)
+
+def signal_text(text):
+    lines=[]
+    example=False
+    for line in text.split('\n'):
+        stripped=line.strip()
+        lead=LIST_HEAD.sub('',stripped,count=1).lstrip('*_ ')
+        if not stripped:
+            example=False
+        if ILLUSTRATION.match(lead):
+            # A two-line "Example:\n[delivery] ..." is also literal.
+            example=lead.endswith(('：',':'))
+            lines.append(' '*len(line))
             continue
-        yield hit
+        if example and (stripped.startswith('#') or not stripped):
+            example=False
+        if example or stripped.startswith(('>','|')) or line.startswith(('    ','\t')):
+            lines.append(' '*len(line))
+        else:
+            lines.append(LITERALS.sub(lambda m:' '*len(m.group()),line))
+    return '\n'.join(lines)
+
+def prompts(text):
+    # Use a line-local match so that a descriptive mention of an action in a
+    # paragraph cannot move everything that follows it to a decision card.
+    visible=signal_text(text)
+    for hit in PROMPT.finditer(visible):
+        start=visible.rfind('\n',0,hit.start())+1
+        end=visible.find('\n',hit.end())
+        line=visible[start:end if end!=-1 else len(visible)]
+        before=line[:hit.start()-start]
+        after=line[hit.end()-start:]
+        prefix=LIST_HEAD.sub('',before.lstrip(),count=1).strip(' *_：:，,。')
+        if DESCRIPTION.search(before) or re.search(r'^(?:[*_ ]*的)?(?:意思|说法|字样|关键词|关键字|这个词|这句话)',after.lstrip()):
+            continue
+        if re.match(r'[\s*]*的[\s*]*(?:\d+|[一二三四五六七八九十几多]+)\s*[项件个条]',after) and not REQUEST_DETAIL.search(after):
+            if re.search(r'关注|示例|举例|比如|例如|看到|列出|显示|展示|列表里|队列里',before):continue
+        if DIRECT_PREFIX.fullmatch(prefix) or re.search(r'请(?:你)?(?:回复|选择|确认)',after) or (len(prefix)<=32 and REQUEST_DETAIL.search(after) and
+                re.search(r'[，。；：:!?？,]\s*[*_ ]*$',before)):
+            yield hit
 
 def outside_examples(text):
     # Examples of the handoff syntax in code blocks are not deliveries.
@@ -58,26 +111,45 @@ def outside_examples(text):
         if not fence:yield line
 
 def useful_sections(text):
-    """Split an enumerated handoff only where the bullets themselves identify
-    separate deliverables or choices. Keep evidence and tables with their text.
-    """
-    starts=list(LIST_HEAD.finditer(text))
+    """Accept only a list of separately identified jobs, in source order."""
+    signals=signal_text(text)
+    starts=list(BULLET.finditer(signals))
     if len(starts)<2 or len(starts)>24:return []
+    lead=text[:starts[0].start()].strip()
+    if len(lead)>90 or '\n' in lead or re.search(r'举例|示例|例如|假设|解释|规则|example|illustrat',lead,re.I):
+        return []
     parts=[]
+    jobs=set()
     for i,hit in enumerate(starts):
         end=starts[i+1].start() if i+1<len(starts) else len(text)
         section=text[hit.end():end].strip()
-        if not section:continue
-        header=section.splitlines()[0].strip('*# ')
-        if not header or len(header)>280:continue
-        choice=any(prompts(header))
-        done=bool(READY.search(header)) and not (WAITING.search(header) or ONGOING.search(header))
-        if choice or done:parts.append(('section-'+str(i),section,True,choice))
-    # A single result mixed with progress should still be reviewed. A single
-    # action in a list of supporting evidence needs the entire surrounding text.
-    if len(parts)>=2 or (parts and (WAITING.search(text) or ONGOING.search(text))):
-        return parts
-    return []
+        header=signals[hit.end():end].split('\n',1)[0].strip('*# ')
+        if not header or len(header)>280:return []
+        job=JOB_LABEL.match(header)
+        if not job:
+            # Ordinary bullets can be supporting evidence, not release units.
+            return []
+        name=job.group().casefold()
+        if name in jobs:return []
+        jobs.add(name)
+        choice=any(prompts(header[job.end():].lstrip(' ：:，,.-')))
+        waiting=WAITING.search(header) or ONGOING.search(header)
+        if choice or (READY.search(header) and not waiting):
+            parts.append(('section-'+str(i),section,True,choice))
+        elif not waiting:
+            return []
+    return parts if len(jobs)>=2 else []
+
+def has_delivery(text):
+    # A separate question requires actual evidence of a completed item in
+    # the preceding prose, not a mention in a quote, heading or example.
+    for line in signal_text(text).splitlines():
+        line=line.strip()
+        if not line or line.startswith('#') or DESCRIPTION.search(line):continue
+        if READY.search(WAITING.sub('',line)):
+            return True
+    return False
+
 def safe(v):
     return isinstance(v,str) and v not in ('.','..') and bool(KEY.fullmatch(v))
 
@@ -132,7 +204,7 @@ def final_items(items):
         kind=item.get('kind')
         if item.get('role')=='assistant' and kind=='text':
             last=item
-            if item.get('phase') in ('final','final_answer') or MARKER.search('\n'.join(outside_examples(str(item.get('text',''))))):
+            if item.get('phase') in ('final','final_answer') or MARKER.search(signal_text('\n'.join(outside_examples(str(item.get('text','')))))):
                 if item.get('id') and item['id'] not in yielded:
                     yielded.add(item['id']);yield item
         elif kind=='turn_duration':
@@ -143,49 +215,64 @@ def final_items(items):
             last=None
 
 def fragments(text):
-    markers=list(MARKER.finditer(text))
-    if not markers:
-        # A finished report and a request for action in the same reply have
-        # different owners and must be independently dismissible.
-        for hit in prompts(text):
-            start=text.rfind('\n',0,hit.start())+1
-            if start<=0 or hit.start()-start>18:continue
-            result=text[:start].strip()
-            if not READY.search(WAITING.sub('',result)):continue
-            tail=text[start:].strip()
-            sections=useful_sections(result)
-            if sections:
-                yield from sections
-            else:
-                yield 'body',result,False,False
-            yield 'question',tail,True,True
-            return
-        sections=useful_sections(text)
+    signals=signal_text(text)
+    markers=list(MARKER.finditer(signals))
+    if markers:
+        for i,m in enumerate(markers):
+            part=text[m.start():markers[i+1].start() if i+1<len(markers) else len(text)]
+            yield str(i),part,True,bool(re.match(r'\s*\[(?:decision|待决策)\]',part,re.I))
+        return
+
+    # A distinct call to act must introduce its own line, after a real
+    # delivery. Otherwise keep the reply together, including its explanation.
+    for hit in prompts(text):
+        start=text.rfind('\n',0,hit.start())+1
+        if start<=0 or hit.start()-start>18:continue
+        result=text[:start].strip()
+        if not has_delivery(result):continue
+        tail=text[start:].strip()
+        sections=useful_sections(result)
         if sections:
             yield from sections
-            return
-        yield 'body',text,False,False
+        else:
+            yield 'body',result,False,False
+        yield 'question',tail,True,True
         return
-    for i,m in enumerate(markers):
-        part=text[m.start():markers[i+1].start() if i+1<len(markers) else len(text)]
-        yield str(i),part,True, bool(re.match(r'\s*\[(?:decision|待决策)\]',part,re.I))
+    sections=useful_sections(text)
+    if sections:
+        yield from sections
+        return
+    yield 'body',text,False,False
 
-def direct_results(scope,source,title,items,labels,parents=()):
+def direct_results(scope,source,title,items,labels,parents=(),*,journal=None):
     for item in final_items(items):
         body=item.get('text')
         if not isinstance(body,str) or not body.strip() or TEST_ONLY.match(body.strip()):continue
         if not item.get('id') or not item.get('ts'):continue
-        for slot,part,declared,explicit_decision in fragments('\n'.join(outside_examples(body)).strip()):
+        mid,sid=source.split('/',1)
+        parts=list(fragments('\n'.join(outside_examples(body)).strip()))
+        # Re-reading overlapping pages after an upgrade must not create a new
+        # full-answer receipt alongside an older list of extracted sections.
+        # Explicit markers can still arrive one at a time in a live turn.
+        if journal and parts and not parts[0][0].isdigit():
+            def recorded(slot):
+                return REF+identity(scope,'item',mid,sid,item['id'],slot) in journal
+            if parts[0][0]=='body':
+                if not recorded('body') and (recorded('0') or any(recorded('section-'+str(i)) for i in range(24))):
+                    continue
+            elif recorded('body'):
+                continue
+        for slot,part,declared,explicit_decision in parts:
             decision=explicit_decision or (not declared and any(prompts(part)))
-            done=bool(PRODUCT.search(part) or READY.search(part))
+            signals=signal_text(part)
+            done=bool(PRODUCT.search(signals) or READY.search(signals))
             if not declared and not decision:
-                if PROGRESS.match(part) and not done:continue
-                if WAITING.search(part) or ONGOING.search(part):
-                    if not (READY.search(WAITING.sub('',part)) or FINDING.search(part)):continue
+                if PROGRESS.match(signals) and not done:continue
+                if WAITING.search(signals) or ONGOING.search(signals):
+                    if not (READY.search(WAITING.sub('',signals)) or FINDING.search(signals)):continue
                 if not done and len(part)<80:continue
             # A second task named explicitly is independent even in the same reply.
             # Without such an identity, do not guess the latest user utterance.
-            mid,sid=source.split('/',1)
             caption=excerpt(part,68).split('\n')[0].strip(' *#-')
             summary=excerpt(part,1100)
             if not summary:summary=labels['hidden']
@@ -194,7 +281,7 @@ def direct_results(scope,source,title,items,labels,parents=()):
             result=dict(key=identity(scope,'item',mid,sid,item['id'],slot),
                 title=(verb+' · '+head)[:95],notes=summary,at=item['ts'],
                 machine=mid,session=sid,item=item['id'],content='excerpt',kind='decision' if decision else 'delivery')
-            named=set(WORK_ID.findall(part))
+            named=set(WORK_ID.findall(signals))
             if not named and len(parents)==1:
                 result.update(parent=next(iter(parents)),attach=True)
             elif len(named)==1 and named.issubset(parents):
@@ -412,7 +499,7 @@ def scan(hub, tracked, state, save_checkpoint, seeds=(), *, write=False, now=Non
             items,seq=collect_items(hub,key,old,cutoff)
             if not items:continue
             title=next(iter(parents.values()))['title'] if len(parents)==1 else labels['label']
-            for r in direct_results(hub.manager,key,title,items,labels,parents):
+            for r in direct_results(hub.manager,key,title,items,labels,parents,journal=journal):
                 if stamp(r['at'])<cutoff:continue
                 submit(r,'turns')
             cursors[key]=dict(seq=seq,updated=changed,checked=now.timestamp())
