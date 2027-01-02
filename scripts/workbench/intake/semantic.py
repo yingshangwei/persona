@@ -248,6 +248,9 @@ class Engine:
                         if opened:confirmed.add(item['id'])
                     if opened:
                         if item.get('kind')=='text' and item.get('role')=='assistant' and 'WBCLASS-' in (item.get('text') or ''):continue
+                        if item.get('kind')=='text' and item.get('role')=='assistant' and self.native_receipt(item):
+                            self.stats['existing_review']+=1
+                            continue
                         selected.append(item)
                         if item.get('kind') in ('turn_duration','error','interrupted'):opened=False
                 self.owners[key]=[msg for msg in self.owners[key] if msg['id']in confirmed]
@@ -264,12 +267,29 @@ class Engine:
             except Exception as exc:
                 self.stats['app_'+type(exc).__name__]+=1
 
+    def native_receipt(self,item):
+        # A leader's pointer to the one existing native review must not
+        # become a second approval. Keep independent questions distinct.
+        text=item.get('text') or ''
+        if not re.search(r'待验收|pending review|awaiting your review|等待验收|验收列表',text,re.I):return False
+        if re.search(r'[?？]|请(?:你)?(?:确认是否|决定|选择)|要不要|另一个决定',text):return False
+        ids=set(re.findall(r'(?<![\w-])todo_[a-zA-Z0-9_-]{1,150}',text))
+        if len(ids)!=1:return False
+        tid=next(iter(ids))
+        try:t=self.hub.api('tasks/'+tid)['task']
+        except Exception:return False
+        return (t.get('id')==tid and t.get('manager')==self.hub.manager and
+                t.get('phase')=='pending_review' and (t.get('supervision')or{}).get('state')=='user_check')
+
     def needs(self,key):
         return bool(self.owners.get(key) or self.threads.get(key,{}).get('dirty') or
                     any(v.get('source')==key for v in self.queue.values()))
 
     def decide(self,request):
         for name in ('primary','fallback'):
+            if self.opts.get('continuity_health') and inference.unavailable(self.opts['continuity_health'],self.opts.get(name)):
+                self.stats[name+'_blocked']+=1
+                continue
             start=time.monotonic()
             try:
                 data=self.gateway.infer(name,inference.CONTRACT,request)

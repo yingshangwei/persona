@@ -110,6 +110,14 @@ def validate_groups(data,count):
         if type(key) is not int or not 1<=key<=i or groups[key-1]!=key:raise ValueError('history reference')
     return groups
 
+def unavailable(file,alias):
+    # A stale observer must not prevent a healthy local model from working.
+    try:
+        data=json.loads(Path(file).expanduser().read_text())
+        return 0<=time.time()-data['at']<150 and alias in data.get('blocked_routes',[])
+    except (OSError,TypeError,KeyError,ValueError):
+        return False
+
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self,*args):return None
 

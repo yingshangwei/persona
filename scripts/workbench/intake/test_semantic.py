@@ -226,3 +226,14 @@ class SemanticTests(unittest.TestCase):
         self.hub.tasks['todo_0']['done_at']=WHEN
         self.run_pass()
         self.assertEqual(j['status'],'recorded')
+
+    def test_native_review_pointer_does_not_generate_a_second_receipt(self):
+        self.hub.tasks['todo_existing']=dict(id='todo_existing',manager='assistant',
+            phase='pending_review',supervision={'state':'user_check'})
+        runner=semantic.Engine(self.hub,self.opts,{},lambda:None,outcomes)
+        msg='[Review](https://example.test/tasks/todo_existing) is pending review'
+        self.assertTrue(runner.native_receipt(dict(text=msg)))
+        self.assertFalse(runner.native_receipt(dict(text=msg+' Approve release?')))
+        self.assertFalse(runner.native_receipt(dict(text=msg+' and todo_another')))
+        self.hub.tasks['todo_existing']['manager']='different'
+        self.assertFalse(runner.native_receipt(dict(text=msg)))

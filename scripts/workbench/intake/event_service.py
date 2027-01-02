@@ -82,6 +82,10 @@ def main():
     status=dict(connected=False,signals=0,connections=0,passes=0,event_passes=0,errors=0)
     worker=threading.Thread(target=listen,args=(hub,status,wake,stop),daemon=True)
     worker.start()
+    if (file.parent/'continuity-config.json').is_file():
+        import model_guard
+        guard=threading.Thread(target=model_guard.run,args=(file,stop),daemon=True)
+        guard.start()
     deadline=last=0
     while not stop.is_set():
         remaining=max(0,deadline-time.monotonic())
