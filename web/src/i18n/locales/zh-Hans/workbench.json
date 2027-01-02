@@ -66,5 +66,13 @@
   "find_item": "搜索任务或交付",
   "no_matches": "没有匹配项。",
   "matching": "符合 {count} 项 · 共 {total} 项",
-  "matching_page": "已加载中符合 {count} 项 · 共 {total} 项"
+  "matching_page": "已加载中符合 {count} 项 · 共 {total} 项",
+  "expand_reply": "展开 Agent 原回复",
+  "collapse_reply": "收起原回复",
+  "reply_unavailable": "这条原回复暂时无法读取。可点上方的“查看原回复”回到会话核对。",
+  "reply_loading": "正在读取这条原回复…",
+  "curated_note": "工作台整理的摘要",
+  "auto_excerpt": "自动摘录 · 部分内容可能省略",
+  "task_summary": "任务执行摘要",
+  "saved_note": "工作台记录 · 可能经过整理或截取"
 }

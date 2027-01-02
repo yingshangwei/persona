@@ -6,6 +6,8 @@ import { t } from "../../i18n";
 import { credentialOwner } from "../../lib/api";
 import { taskID, taskManagerID, type TaskDetailsResponse, type TaskLinkRecord } from "../tasks/types";
 import { resultInfo, WorkbenchResult } from "./WorkbenchResult";
+import { isReply, OriginalReply, readingTitle, WorkbenchReading } from "./WorkbenchReading";
+import { loadMarkdown } from "../../ui/MarkdownOnDemand";
 
 vi.hoisted(() => {
   window.matchMedia ??= ((query: string) => ({
@@ -50,6 +52,60 @@ function show(decision=false,writable=true,owner=credentialOwner()){
 }
 const button=(label:string)=>Array.from(host.querySelectorAll("button")).find(b=>b.textContent===label);
 const byKey=(key:string)=>button(t("workbench."+key));
+it("renders the captured comparison as a real table, including without blank lines",async()=>{
+  await loadMarkdown();
+  const notes = "**Compare the options**\n| Name | A | B |\n|---|---|---|\n| Work | **Ready** | Pending |\nOutside the table.\n## Next step\n- Read the details";
+  await act(async()=>root.render(<WorkbenchReading text={notes}/>));
+  expect(host.querySelector("table tbody th,table tbody td")?.textContent).toBe("Work");
+  expect(host.querySelector("table strong")?.textContent).toBe("Ready");
+  expect(host.querySelectorAll("tbody tr")).toHaveLength(1);
+  expect(host.querySelector("table")?.textContent).not.toContain("Outside");
+  expect(host.textContent).toContain("Outside the table.");
+  expect(host.querySelector("h2")?.textContent).toBe("Next step");
+  expect(host.querySelector("li")?.textContent).toBe("Read the details");
+  expect(host.textContent).not.toContain("|---");
+  expect(readingTitle("Review · **First** and **clipped")).toBe("Review · First and clipped");
+});
+it("never loads an external image, active HTML or private client metadata from a note",async()=>{
+  await loadMarkdown();
+  const notes = "![External](https://example.org/image) [unsafe](javascript:alert(1))\n\n<script>oops</script>\n<oai-mem-citation>internal</oai-mem-citation>";
+  await act(async()=>root.render(<WorkbenchReading text={notes}/>));
+  expect(host.querySelector("img,script,iframe,a")).toBeNull();
+  expect(host.textContent).not.toContain("internal");
+  expect(posts).toHaveLength(0);
+});
+it("reads one matching assistant text only on request and never posts a review",async()=>{
+  const args = {machine:"desk",session:"session",item:"reply#0",manager:"team",owner:credentialOwner()};
+  const source = {id:"reply#0",seq:12,kind:"text",role:"assistant",text:"The full response"} as const;
+  const get = vi.fn(async()=>Response.json(source));
+  vi.stubGlobal("fetch",get);
+  act(()=>root.render(<OriginalReply {...args}/>));
+  expect(get).not.toHaveBeenCalled();
+  await act(async()=>host.querySelector<HTMLButtonElement>("button[aria-expanded=false]")!.click());
+  expect(get).toHaveBeenCalledOnce();
+  expect(String(vi.mocked(fetch).mock.calls[0][0])).toContain("/sessions/desk/session/items/reply%230/full");
+  expect(vi.mocked(fetch).mock.calls[0][1]?.method ?? "GET").toBe("GET");
+  expect(host.textContent).toContain(source.text);
+  act(()=>host.querySelector<HTMLButtonElement>("button[aria-expanded=true]")!.click());
+  expect(host.textContent).not.toContain(source.text);
+  expect(isReply({...source,role:"user"},source.id)).toBe(false);
+  expect(isReply({...source,kind:"thinking"},source.id)).toBe(false);
+  expect(isReply({...source,kind:"tool_result"},source.id)).toBe(false);
+  expect(isReply(source,"another")).toBe(false);
+});
+it("shows a clear fallback instead of a newer or mismatched response",async()=>{
+  vi.stubGlobal("fetch",vi.fn(async()=>Response.json({id:"different",role:"assistant",kind:"text",text:"wrong content"})));
+  act(()=>root.render(<OriginalReply machine="desk" session="session" item="requested" manager="team" owner={credentialOwner()}/>));
+  await act(async()=>host.querySelector<HTMLButtonElement>("button[aria-expanded=false]")!.click());
+  expect(host.textContent).toContain(t("workbench.reply_unavailable"));
+  expect(host.textContent).not.toContain("wrong content");
+});
+it("accepts only the known provenance vocabulary and supports legacy cards",()=>{
+  const read=(content?:string)=>resultInfo([{...link,meta:{...(link.meta as object),content}}])?.content;
+  expect(read()).toBeUndefined();
+  for (const label of ["excerpt","curated","task_summary"]) expect(read(label)).toBe(label);
+  expect(read("approved")).toBeUndefined();
+});
 it("binds acknowledgement to one item and never submits twice",async()=>{
   show();
   await act(async()=>{byKey("ack_only")!.click(); byKey("ack_only")!.click();});

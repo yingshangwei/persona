@@ -84,3 +84,32 @@
 .wb-side-tabs button[aria-pressed="true"] { font-weight: 600; border-color: currentColor; }
 .wb-side-tabs button:hover, .wb-original:hover { background: var(--hover); }
 .wb-icon { display: grid; width: 2rem; height: 2rem; flex-shrink: 0; place-items: center; }
+
+.wb-reading, .wb-source-reply { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+.wb-source-reply { padding: .35rem .85rem; border-radius: .75rem; border: 1px solid var(--wb-stroke); background: var(--wb-canvas); }
+.wb-source-reply .wb-reading { padding-bottom: .6rem; }
+.wb-reading .prose-j { color: var(--wb-title); font-size: .9375rem; line-height: 1.72; }
+.wb-reading .prose-j :is(h1,h2,h3,h4,h5,h6) { color: var(--wb-title); line-height: 1.45; margin: 1.05em 0 .45em; }
+.wb-reading .prose-j :is(h1,h2) { font-size: 1.13em; }
+.wb-reading .prose-j :is(h3,h4,h5,h6) { font-size: 1.04em; }
+.wb-reading .prose-j > :first-child { margin-top: 0; }
+.wb-reading .prose-j > :last-child { margin-bottom: 0; }
+.wb-reading .prose-j a { color: var(--wb-brand); text-decoration: underline; text-underline-offset: .14em; }
+.wb-reading .md-table { min-width: 0; max-width: 100%; }
+.wb-reading .prose-j table { border-color: var(--wb-stroke); max-width: 100%; font-size: .93em; }
+.wb-reading .prose-j th { background: var(--wb-soft); color: var(--wb-title); }
+.wb-reading .prose-j :is(td,th) { line-height: 1.52; padding-block: .6em; }
+.wb-reading .prose-j tr:nth-child(even) td { background: var(--wb-canvas); }
+.wb-reading .prose-j td:first-child { font-weight: 550; }
+.wb-reading .prose-j :is(pre,table) { overflow-x: auto; }
+.wb-reading { container-type: inline-size; }
+@container (max-width: 34rem) {
+  .wb-reading .prose-j table:not(:has(th:nth-child(4))) {
+    display: table; width: 100%; table-layout: fixed;
+  }
+  .wb-reading .prose-j table:not(:has(th:nth-child(4))) :is(td,th) {
+    min-width: 0; padding: .62em .45em; white-space: normal; overflow-wrap: anywhere;
+  }
+  .wb-reading .prose-j table:not(:has(th:nth-child(4))) th:last-child { padding-right: 1.8em; }
+  .wb-reading .prose-j table:has(th:nth-child(3)):not(:has(th:nth-child(4))) th:first-child { width: 26%; }
+}

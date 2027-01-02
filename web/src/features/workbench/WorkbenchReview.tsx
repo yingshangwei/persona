@@ -7,6 +7,7 @@ import { checklist, progressLine } from "../../lib/supervision";
 import { personalVerificationAsk, type Todo } from "../../lib/todos";
 import { Button, toast } from "../../ui/atoms";
 import { evidenceURL } from "../../views/assistant/AcceptanceEvidence";
+import { readingTitle, WorkbenchReading } from "./WorkbenchReading";
 import { ReviewChecklist } from "../../views/assistant/ReviewChecklist";
 import { VerificationFollowUp } from "../../views/assistant/VerificationFollowUp";
 import { textareaClass } from "../../views/assistant/parts";
@@ -42,15 +43,16 @@ export function WorkbenchReview({ detail, canWrite, openDetail, onAnswered }: Pr
   return (
     <section className="min-w-0 space-y-3 text-meta [overflow-wrap:anywhere]">
       <h3 className="font-medium">{t("workbench-review.delivery")}</h3>
-      {summary && <p className="whitespace-pre-wrap text-ink-2">{summary}</p>}
+      {summary && <WorkbenchReading text={summary} />}
       {!summary && !detail.results?.length && <p className="text-ink-3">{t("workbench-review.empty")}</p>}
       {detail.results?.map((item, index) => {
         const text = typeof item.text === "string" ? item.text : item.summary || item.evidence;
         const url = evidenceURL(item.url);
         if (!url && (!text || text === summary)) return null;
-        return <p key={item.id || index} className="whitespace-pre-wrap text-ink-2">
-          {url ? <a href={url} target="_blank" rel="noopener noreferrer" className="text-accent-ink underline">{text || url}</a> : text}
-        </p>;
+        return <div key={item.id || index} className="text-ink-2">
+          {url ? <a href={url} target="_blank" rel="noopener noreferrer" className="text-accent-ink underline">{text ? readingTitle(text) : url}</a>
+            : <WorkbenchReading text={text} />}
+        </div>;
       })}
       {!reviewable && todo.supervision && (checks.length > 0 || !extra.length || todo.supervision.acceptance_recheck) &&
         <ReviewChecklist todo={todo} hideWaitInfo compact wrapHeader />}
@@ -60,7 +62,7 @@ export function WorkbenchReview({ detail, canWrite, openDetail, onAnswered }: Pr
             : entry.state === "not_met" ? t("tasks-core.criterion_not_met")
             : entry.state === "dropped" ? t("tasks-core.criterion_dropped") : t("tasks-core.criterion_unchecked")}</span>
           {entry.criterion}
-          {entry.evidence && <p className="mt-1 whitespace-pre-wrap text-ink-2">{entry.evidence}</p>}
+          {entry.evidence && <WorkbenchReading text={entry.evidence} />}
         </li>)}
       </ul>}
       {reviewable && ask ? (

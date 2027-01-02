@@ -34,6 +34,18 @@ WAITING = re.compile(r'已提交(?:查询|申请并等)|提交查询|(?:暂未|�
 FINDING = re.compile(r'最终建议|最推荐|建议优先|推荐方案|核对了|经核实|结论如下|查到的原因|the recommendation is|final recommendation',re.I)
 LIST_HEAD = re.compile(r'^(?:[-*+]\s+|\d+[.、)]\s*|#{1,4}\s+)',re.M)
 
+def prompts(text):
+    # A count in a description of another queue is not an owner request.
+    # Keep direct questions, explicit actions and real enumerated decisions.
+    for hit in PROMPT.finditer(text):
+        before=text[text.rfind('\n',0,hit.start())+1:hit.start()]
+        after=text[hit.end():].split('\n',1)[0]
+        if (re.match(r'[\s*]*的[\s*]*(?:\d+|[一二三四五六七八九十几多]+)\s*[项件个条]',after)
+            and re.search(r'关注的是|举例|比如|例如|可以看到|会看到|列出了|显示|展示|列表里|队列里',before)
+            and not re.search(r'[?？]|请(?:你|回复|选择)|要不要|是否',after)):
+            continue
+        yield hit
+
 def outside_examples(text):
     # Examples of the handoff syntax in code blocks are not deliveries.
     fence=None
@@ -58,7 +70,7 @@ def useful_sections(text):
         if not section:continue
         header=section.splitlines()[0].strip('*# ')
         if not header or len(header)>280:continue
-        choice=bool(PROMPT.search(header))
+        choice=any(prompts(header))
         done=bool(READY.search(header)) and not (WAITING.search(header) or ONGOING.search(header))
         if choice or done:parts.append(('section-'+str(i),section,True,choice))
     # A single result mixed with progress should still be reviewed. A single
@@ -81,16 +93,32 @@ def excerpt(text,limit):
     # No tool calls/results or unbounded text enter a review record.
     lines=[]
     fence=False
+    gap=False
+    size=0
+    text=re.sub(r'<oai-mem-citation>.*?(?:</oai-mem-citation>|\Z)','',text,flags=re.S)
     for line in text.splitlines():
-        if line.strip().startswith('```'):
+        if line.strip().startswith(('```','~~~')):
             fence=not fence
+            gap=True
             continue
-        if fence or not line.strip() or TOKEN.search(line):continue
-        line=URL.sub('…',line.replace('\x00','')).strip()
+        if fence or not line.strip() or TOKEN.search(line):
+            gap=True
+            continue
+        line=URL.sub('…',line.replace('\x00','')).rstrip()
+        if gap and lines:
+            lines.append('')
+            size+=1
+        gap=False
+        size+=len(line)+(1 if lines else 0)
         lines.append(line)
-        if sum(map(len,lines))>limit:break
+        if size>limit:break
     joined='\n'.join(lines)
-    return joined[:limit].rstrip()+('…' if len(joined)>limit else '')
+    if len(joined)<=limit:return joined
+    # Do not present half a table row as complete evidence.
+    end=joined.rfind('\n',0,limit)
+    if end>0 and joined[end+1:].lstrip().startswith('|'):
+        return joined[:end].rstrip()+'\n\n…'
+    return joined[:limit].rstrip()+'…'
 
 def final_items(items):
     """Only final assistant text, including independent asynchronous handoffs.
@@ -119,7 +147,7 @@ def fragments(text):
     if not markers:
         # A finished report and a request for action in the same reply have
         # different owners and must be independently dismissible.
-        for hit in PROMPT.finditer(text):
+        for hit in prompts(text):
             start=text.rfind('\n',0,hit.start())+1
             if start<=0 or hit.start()-start>18:continue
             result=text[:start].strip()
@@ -148,7 +176,7 @@ def direct_results(scope,source,title,items,labels,parents=()):
         if not isinstance(body,str) or not body.strip() or TEST_ONLY.match(body.strip()):continue
         if not item.get('id') or not item.get('ts'):continue
         for slot,part,declared,explicit_decision in fragments('\n'.join(outside_examples(body)).strip()):
-            decision=explicit_decision or (not declared and bool(PROMPT.search(part)))
+            decision=explicit_decision or (not declared and any(prompts(part)))
             done=bool(PRODUCT.search(part) or READY.search(part))
             if not declared and not decision:
                 if PROGRESS.match(part) and not done:continue
@@ -165,7 +193,7 @@ def direct_results(scope,source,title,items,labels,parents=()):
             head=caption if len(caption)>=6 else (excerpt(title,56) or labels['hidden'])
             result=dict(key=identity(scope,'item',mid,sid,item['id'],slot),
                 title=(verb+' · '+head)[:95],notes=summary,at=item['ts'],
-                machine=mid,session=sid,item=item['id'],kind='decision' if decision else 'delivery')
+                machine=mid,session=sid,item=item['id'],content='excerpt',kind='decision' if decision else 'delivery')
             named=set(WORK_ID.findall(part))
             if not named and len(parents)==1:
                 result.update(parent=next(iter(parents)),attach=True)
@@ -232,7 +260,7 @@ def native_result(hub,row,labels):
         if criterion.get('state')=='met' and criterion.get('evidence'):
             evidence.append(criterion.get('criterion','')+' — '+criterion['evidence'])
     notes='\n'.join(v for v in [summary or row.get('reason',''), *evidence[:5]] if v)
-    data=dict(key=identity(hub.manager,'native',tid,row['at'],row.get('epoch')),kind='delivery',at=row['at'],
+    data=dict(key=identity(hub.manager,'native',tid,row['at'],row.get('epoch')),kind='delivery',at=row['at'],content='task_summary',
           title=labels['review']+' · '+(excerpt(row['title'],75)or labels['hidden']),
           parent=tid,notes=excerpt(notes,1200)or labels['native_note'])
     if len(agents)==1:
@@ -269,7 +297,7 @@ def publish(hub,r,journal,flush):
     if task.get('done_at') or task.get('cancelled_at'):
         rec.pop('pending',None);rec.update(complete=True,retired=True);flush();return False
     existing=[l for l in detail.get('links')or[] if l.get('kind')=='owner_result']
-    meta={k:r[k]for k in ('machine','session','item','at','kind','parent','source','options') if r.get(k)}
+    meta={k:r[k]for k in ('machine','session','item','at','kind','parent','source','options','content') if r.get(k)}
     meta.update(version=1,ref=ref)
     if not existing:
         attribute={'kind':'owner_result','role':'context','label':hub.cfg['reviews']['label'],'external_ref':ref,'meta':meta}
@@ -328,7 +356,7 @@ def scan(hub, tracked, state, save_checkpoint, seeds=(), *, write=False, now=Non
             try:submit(event['pending'],'manual')
             except Exception as e:problem(key,e)
     for seed in seeds:
-        try:submit(seed,'manual')
+        try:submit(dict(seed,content='curated'),'manual')
         except Exception as e:problem('seed',e)
     try:
         rows=native_rows(hub,cutoff)

@@ -20,6 +20,7 @@ import { WorkbenchAnswer } from "./WorkbenchAnswer";
 import { WorkbenchReview } from "./WorkbenchReview";
 import { RequestLink, useWorkbenchRequests } from "./WorkbenchRequests";
 import { resultInfo, WorkbenchResult } from "./WorkbenchResult";
+import { readingTitle, WorkbenchReading } from "./WorkbenchReading";
 import { WorkbenchThread } from "./WorkbenchThread";
 import { WorkbenchContexts } from "./WorkbenchContexts";
 import { WorkbenchMonitors } from "./WorkbenchMonitors";
@@ -239,7 +240,7 @@ function WorkList({ owner, manager, view, item }: Context & { view: ListView }) 
                   <Icon name={row.phase === "pending_review" ? "checklist" : row.phase === "needs_you" ? "chat" : "file"} size={16} />
                 </span>
                 <span className="min-w-0 flex-1">
-                  <span className="line-clamp-2 text-sm font-semibold [overflow-wrap:anywhere]">{row.title}</span>
+                  <span className="line-clamp-2 text-sm font-semibold [overflow-wrap:anywhere]">{readingTitle(row.title)}</span>
                   <span className="wb-secondary mt-1 block truncate text-label">{row.phase === "needs_you"
                     ? t("workbench.decision") : row.phase === "pending_review"
                       ? t("workbench.filter_reviews") : taskStatusLabel(row)}{row.updated_at && " · " + ago(row.updated_at)}</span>
@@ -267,7 +268,7 @@ function WorkList({ owner, manager, view, item }: Context & { view: ListView }) 
             {next && <button type="button" onClick={() => setFocus(next)}
               className="wb-secondary mt-4 flex min-h-10 max-w-full items-center gap-2 rounded-control px-2 text-meta hover:bg-hover">
               <span className="shrink-0">{t("workbench.next")}</span>
-              <span className="truncate font-medium">{rows.find(item => keyFor(item) === next)?.title}</span>
+              <span className="truncate font-medium">{readingTitle(rows.find(item => keyFor(item) === next)?.title ?? "")}</span>
               <Icon name="chevronRight" size={14} />
             </button>}
           </div>
@@ -312,11 +313,11 @@ function WorkItem({ row, owner, onAnswered, onSkip, onRefresh }: {
   const summary = detail?.recap?.summary || detail?.rounds?.find(r => r.summary)?.summary || task?.notes;
   const wait = taskWaitWords((task ?? row).wait);
   return (
-    <section aria-label={row.title} className="min-w-0 [overflow-wrap:anywhere]">
+    <section aria-label={readingTitle(row.title)} className="min-w-0 [overflow-wrap:anywhere]">
       <div className="wb-secondary mb-3 flex min-h-10 items-center justify-between gap-2 text-meta">
         <h2 className="flex min-w-0 items-center gap-2 font-medium">
           <span className="wb-highlight shrink-0"><Icon name="file" size={16} /></span>
-          <span className="line-clamp-2">{task?.title || row.title}</span>
+          <span className="line-clamp-2">{readingTitle(task?.title || row.title)}</span>
         </h2>
         <button type="button" className="flex min-h-9 shrink-0 items-center gap-1 rounded-control px-2 hover:bg-hover" onClick={open}>
           <Icon name="history" size={15} />{t("workbench.details")}
@@ -342,7 +343,7 @@ function WorkItem({ row, owner, onAnswered, onSkip, onRefresh }: {
               : <WorkbenchAnswer task={task} canWrite={capability.canWrite} openDetail={open} onAnswered={onAnswered} />}
             {summary && <details className="mt-4 rounded-control bg-inset p-3 text-meta">
               <summary className="cursor-pointer">{t("workbench.context")}</summary>
-              <p className="mt-2 whitespace-pre-wrap text-ink-2">{summary}</p>
+              <WorkbenchReading text={summary} />
             </details>}
           </>}
         {onSkip && <div className="mt-4 flex justify-end border-t border-line pt-3">

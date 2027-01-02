@@ -4,6 +4,7 @@ import { answerTaken, recordedRefusal } from "../../lib/answer-taken";
 import { ApiError, credentialOwner, onCredentialChange } from "../../lib/api";
 import { cardOffer } from "../../lib/card-actions";
 import { useComposition } from "../../lib/ime";
+import { readingTitle, WorkbenchReading } from "./WorkbenchReading";
 import { askOptions, openAsk, type TodoAsk } from "../../lib/todos";
 import { Button, toast } from "../../ui/atoms";
 import { RecommendedTag } from "../../ui/RecommendedTag";
@@ -141,12 +142,11 @@ function AnswerRound({ task, ask, owner, onAnswered, openDetail }: Props & { ask
   return (
     <div className="flex min-w-0 flex-col gap-2 [overflow-wrap:anywhere]">
       <fieldset className="min-w-0">
-        <legend className="wb-heading mb-2 w-full whitespace-pre-wrap">{title}</legend>
-        {background.map(line =>
-          <p key={line} className="wb-secondary mt-1 whitespace-pre-wrap text-sm leading-6">{line}</p>)}
+        <legend className="wb-heading mb-2 w-full whitespace-pre-wrap">{readingTitle(title)}</legend>
+        {!!background.length && <WorkbenchReading text={background.join("\n")} />}
         {expanded && <details className="my-2 text-meta" open={!!warning || !background.length}>
           <summary className="wb-highlight cursor-pointer">{t("workbench.full_question")}</summary>
-          <p className="wb-secondary mt-2 whitespace-pre-wrap leading-6">{more}</p>
+          <WorkbenchReading text={more} />
         </details>}
         {warning && <p className="mt-1 text-label text-orange">{warning}</p>}
         {ask.follow_up_preview && <p className="wb-secondary mt-1 whitespace-pre-wrap text-sm leading-6">

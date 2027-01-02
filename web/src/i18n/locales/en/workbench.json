@@ -66,5 +66,13 @@
   "find_item": "Search tasks and deliveries",
   "no_matches": "No matching items.",
   "matching": "{count} matches · {total} total",
-  "matching_page": "{count} matches loaded · {total} total"
+  "matching_page": "{count} matches loaded · {total} total",
+  "expand_reply": "Show original agent reply",
+  "collapse_reply": "Hide original reply",
+  "reply_unavailable": "The original reply is unavailable. Use the link above to open the conversation.",
+  "reply_loading": "Loading the original reply…",
+  "curated_note": "Workbench summary",
+  "auto_excerpt": "Automatic excerpt · Some content may be omitted",
+  "task_summary": "Task execution summary",
+  "saved_note": "Workbench note · May be edited or shortened"
 }

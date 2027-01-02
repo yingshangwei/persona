@@ -7,11 +7,13 @@ import { navigate } from "../../lib/router";
 import { Button, toast } from "../../ui/atoms";
 import { textareaClass } from "../../views/assistant/parts";
 import type { TaskDetailsResponse, TaskLinkRecord } from "../tasks/types";
+import { OriginalReply, WorkbenchReading } from "./WorkbenchReading";
 
 type ResultInfo = {
   version: string; kind: "delivery" | "decision"; at: string;
   machine?: string; session?: string; parent?: string;
   options: string[]; item?: string; url?: string; source?: string;
+  content?: "excerpt" | "curated" | "task_summary";
 };
 const safeKey = (value: unknown): value is string => typeof value === "string" &&
   /^[a-zA-Z0-9_.-]{1,154}$/.test(value) && value !== "." && value !== "..";
@@ -37,6 +39,7 @@ export function resultInfo(links?: TaskLinkRecord[]): ResultInfo | undefined {
     if (typeof m.item === "string" && /^[a-zA-Z0-9_-][a-zA-Z0-9_.:-]{0,191}(?:#\d{1,8})?$/.test(m.item)) info.item = m.item;
   }
   if (safeKey(m.parent)) info.parent = m.parent;
+  if (m.content === "excerpt" || m.content === "curated" || m.content === "task_summary") info.content = m.content;
   if (typeof m.source === "string" && m.source.length <= 150) info.source = m.source;
   if (link.url) {
     try {
@@ -106,7 +109,15 @@ export function WorkbenchResult({detail, info, owner, canWrite, onRefresh, onAns
         onClick={() => navigate({name:"session",mid:info.machine!,sid:info.session!,
           ...(info.item && {view:"chat",at:info.item})})}>{t(info.item ? "workbench.original_item":"workbench.original")}</button>}
     </div>
-    <p className="whitespace-pre-wrap text-sm leading-6">{task.notes}</p>
+    <div className="space-y-2">
+      <div className="wb-secondary text-label font-medium">{t(info.content === "curated" ? "workbench.curated_note" :
+        info.content === "excerpt" ? "workbench.auto_excerpt" :
+        info.content === "task_summary" ? "workbench.task_summary" : "workbench.saved_note")}</div>
+      <WorkbenchReading text={task.notes} />
+    </div>
+    {info.machine && info.session && info.item &&
+      <OriginalReply key={JSON.stringify([owner,task.manager,info.machine,info.session,info.item])}
+        machine={info.machine} session={info.session} item={info.item} owner={owner} manager={task.manager} />}
     {info.url && <a className="wb-highlight inline-block underline" href={info.url} target="_blank" rel="noreferrer noopener">
       {info.source || t("workbench.source_link")} ↗
     </a>}

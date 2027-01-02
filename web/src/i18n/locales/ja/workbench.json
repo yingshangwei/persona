@@ -66,5 +66,13 @@
   "find_item": "タスクや成果物を検索",
   "no_matches": "該当する項目はありません。",
   "matching": "一致 {count} 件・全 {total} 件",
-  "matching_page": "読み込み済みのうち {count} 件・全 {total} 件"
+  "matching_page": "読み込み済みのうち {count} 件・全 {total} 件",
+  "expand_reply": "エージェントの元の回答を表示",
+  "collapse_reply": "元の回答を閉じる",
+  "reply_unavailable": "元の回答を取得できません。上のリンクから会話を開いてください。",
+  "reply_loading": "元の回答を取得中…",
+  "curated_note": "ワークベンチで整理した要約",
+  "auto_excerpt": "自動抜粋・一部省略の可能性があります",
+  "task_summary": "タスクの実行概要",
+  "saved_note": "ワークベンチの記録・要約や抜粋の場合があります"
 }

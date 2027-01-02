@@ -66,6 +66,18 @@ class Hub:
         return result
 
 class OutcomeTests(unittest.TestCase):
+    def test_preserve_readable_markdown_and_hide_internal_metadata(self):
+        table='**Summary**\n\n| Mode | Choice |\n|---|---|\n| One | Two |\n\n- A\n  - B'
+        source=table+'\n<oai-mem-citation>\nhidden\n</oai-mem-citation>\n~~~\nhidden\n~~~'
+        self.assertEqual(o.excerpt(source,1100),table)
+        self.assertNotIn('One',o.excerpt(table,table.index('Two')))
+    def test_source_labels_distinguish_capture_from_backfill(self):
+        self.hub.rows=events(1,'[delivery] Review this response')
+        self.assertEqual(1,self.scan()['published'])
+        self.assertEqual('excerpt',self.hub.links['todo_0'][0]['meta']['content'])
+        seed=dict(key='2'*32,kind='delivery',at=WHEN,title='Imported',notes='Summary')
+        self.assertEqual(1,self.scan(seeds=[seed])['published'])
+        self.assertEqual('curated',self.hub.links['todo_1'][0]['meta']['content'])
     def setUp(self):
         self.hub=Hub();self.state={}
         self.clock=dt.datetime(2027,1,1,9,30,tzinfo=o.UTC)
@@ -119,6 +131,12 @@ class OutcomeTests(unittest.TestCase):
     def test_status_only_during_review(self):
         self.hub.rows=events(1,'还在复判，最终结论回来后再汇报。'+'还在检查另一份材料。'*10)
         self.assertEqual(self.scan()['published'],0)
+    def test_counts_in_an_explanation_do_not_request_a_second_decision(self):
+        self.hub.rows=events(1,'功能对比已完成。\n- 在列表里，你关注的是 8 份成果和需要你决定的 10 件事情。')
+        self.assertEqual(self.scan()['published'],1)
+        self.assertEqual(self.hub.tasks['todo_0']['waiting_kind'],'owner_action')
+        for text in ['需要你决定的 2 件事如下','列表里显示需要你决定的 2 件事，请回复是否同意。','请你确认是否保留原列？']:
+            self.assertTrue(any(o.prompts(text)))
     def test_title_fallback_never_exposes_hidden_secrets(self):
         self.hub.tasks['todo_parent']['title']='secret hidden'
         self.hub.rows=events(3,'[delivery] password=example')
@@ -195,6 +213,7 @@ class OutcomeTests(unittest.TestCase):
         self.assertEqual(1,self.scan(rows=[row])['published'])
         self.assertEqual(0,self.scan(rows=[row])['published'])
         self.assertEqual('todo_sub',self.hub.links['todo_0'][0]['meta']['parent'])
+        self.assertEqual('task_summary',self.hub.links['todo_0'][0]['meta']['content'])
         self.assertNotIn('part_of',self.hub.tasks['todo_0'])
         self.assertEqual('done',self.hub.tasks['todo_sub']['phase'])
     def test_unlinked_and_wrong_scope_not_recovered(self):
